@@ -11,7 +11,8 @@ function svgUrl(svg) {
 
 // Classic meme caption: white Impact letters with a black outline.
 // textLength squeezes the line to fit, so long captions never spill out.
-export function captionSticker(text, { style = "classic", bg = "#FFD447", fg = "#1B2333" } = {}) {
+export function captionSticker(text, { style = "classic", bg = "#D9B45B", fg } = {}) {
+  const ink = fg || (DARK_LABELS.includes(bg) ? "#F6F0E2" : "#0E1F1B");
   const label = String(text).trim().slice(0, 32) || "Mood";
   const fontSize = 64;
   const textWidth = Math.max(140, Math.min(900, label.length * fontSize * 0.52));
@@ -24,10 +25,11 @@ export function captionSticker(text, { style = "classic", bg = "#FFD447", fg = "
       ? `<text x="${width / 2}" y="${y}" text-anchor="middle" textLength="${textWidth}" lengthAdjust="spacingAndGlyphs"
            font-family="Impact, 'Anton', 'Arial Narrow Bold', 'Arial Black', sans-serif" font-size="${fontSize}"
            fill="#fff" stroke="#000" stroke-width="10" stroke-linejoin="round" paint-order="stroke">${esc(label.toUpperCase())}</text>`
-      : `<rect x="6" y="6" width="${width - 12}" height="${height - 12}" rx="22" fill="${bg}" stroke="#1B2333" stroke-width="6"/>
+      : `<rect x="6" y="6" width="${width - 12}" height="${height - 12}" rx="22" fill="${bg}" stroke="#0E1F1B" stroke-width="6"/>
+         <rect x="16" y="16" width="${width - 32}" height="${height - 32}" rx="14" fill="none" stroke="${ink}" stroke-opacity="0.35" stroke-width="2"/>
          <text x="${width / 2}" y="${y}" text-anchor="middle" textLength="${textWidth}" lengthAdjust="spacingAndGlyphs"
-           font-family="'Arial Rounded MT Bold', 'Helvetica Neue', Arial, sans-serif" font-weight="800" font-size="${fontSize * 0.8}"
-           fill="${fg}">${esc(label)}</text>`;
+           font-family="Georgia, 'Times New Roman', serif" font-weight="700" font-style="italic" font-size="${fontSize * 0.8}"
+           fill="${ink}">${esc(label)}</text>`;
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="${width}" height="${height}" viewBox="0 0 ${width} ${height}">${body}</svg>`;
   return { kind: "caption", label, src: svgUrl(svg), aspect: height / width };
 }
@@ -35,7 +37,8 @@ export function captionSticker(text, { style = "classic", bg = "#FFD447", fg = "
 // An emoji on a white die-cut sticker edge.
 export function emojiSticker(emoji) {
   const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="200" height="200" viewBox="0 0 200 200">
-    <circle cx="100" cy="100" r="92" fill="#fff" stroke="#1B2333" stroke-width="5"/>
+    <circle cx="100" cy="100" r="94" fill="#D9B45B"/>
+    <circle cx="100" cy="100" r="86" fill="#F6F0E2"/>
     <text x="100" y="134" text-anchor="middle" font-size="104"
       font-family="'Apple Color Emoji','Segoe UI Emoji','Noto Color Emoji',sans-serif">${esc(emoji)}</text>
   </svg>`;
@@ -75,7 +78,9 @@ export const MOOD_EMOJI = {
   disgusted: ["🤢", "🙅", "🧂", "🚫", "😒", "🤮"],
 };
 
-export const LABEL_COLORS = ["#FFD447", "#8FE3C3", "#FFB3C7", "#B9C8FF", "#FFFFFF"];
+// Jewel label colours from DESIGN.md: gold, ruby, jade, sapphire, ivory.
+export const LABEL_COLORS = ["#D9B45B", "#E2445C", "#3FA58C", "#4C7BE0", "#F6F0E2"];
+const DARK_LABELS = ["#E2445C", "#4C7BE0"];
 
 export function suggestionsFor(moodData) {
   const mood = MOOD_CAPTIONS[moodData?.mood] ? moodData.mood : "neutral";

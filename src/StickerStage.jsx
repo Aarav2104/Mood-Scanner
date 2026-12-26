@@ -1,4 +1,6 @@
-import { useRef } from "react";
+import { useRef, useState } from "react";
+import { AnimatePresence, motion } from "motion/react";
+import { spring } from "./design/motion";
 
 const MIN_W = 0.08;
 const MAX_W = 0.9;
@@ -10,6 +12,7 @@ const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
 export default function StickerStage({ photo, stickers, selectedId, onSelect, onChange, onRemove }) {
   const stageRef = useRef(null);
   const drag = useRef(null);
+  const [activeId, setActiveId] = useState(null);
 
   const rect = () => stageRef.current.getBoundingClientRect();
 
@@ -18,6 +21,7 @@ export default function StickerStage({ photo, stickers, selectedId, onSelect, on
     onSelect(s.id);
     e.currentTarget.setPointerCapture(e.pointerId);
     drag.current = { mode: "move", id: s.id, startX: e.clientX, startY: e.clientY, x: s.x, y: s.y };
+    setActiveId(s.id);
   };
 
   const startTransform = (e, s) => {
@@ -36,6 +40,7 @@ export default function StickerStage({ photo, stickers, selectedId, onSelect, on
       w: s.w,
       rot: s.rot,
     };
+    setActiveId(s.id);
   };
 
   const onPointerMove = (e) => {
@@ -59,6 +64,7 @@ export default function StickerStage({ photo, stickers, selectedId, onSelect, on
 
   const endDrag = () => {
     drag.current = null;
+    setActiveId(null);
   };
 
   const onKeyDown = (e, s) => {
@@ -95,48 +101,52 @@ export default function StickerStage({ photo, stickers, selectedId, onSelect, on
       onPointerCancel={endDrag}
     >
       <img className="stage-photo" src={photo} alt="Your photo" draggable={false} />
-      {stickers.map((s) => {
-        const selected = s.id === selectedId;
-        return (
-          <div
-            key={s.id}
-            className={`sticker${selected ? " is-selected" : ""}`}
-            style={{
-              left: `${s.x * 100}%`,
-              top: `${s.y * 100}%`,
-              width: `${s.w * 100}%`,
-              transform: `translate(-50%, -50%) rotate(${s.rot}deg)`,
-            }}
-            tabIndex={0}
-            role="button"
-            aria-label={`Sticker: ${s.label}. Drag to move. Arrow keys move, plus and minus resize, Delete removes.`}
-            aria-pressed={selected}
-            onPointerDown={(e) => startMove(e, s)}
-            onFocus={() => onSelect(s.id)}
-            onKeyDown={(e) => onKeyDown(e, s)}
-          >
-            <img src={s.src} alt="" draggable={false} style={{ aspectRatio: `1 / ${s.aspect}` }} />
-            {selected && (
-              <>
-                <button
-                  type="button"
-                  className="sticker-remove"
-                  aria-label="Remove sticker"
-                  onPointerDown={(e) => e.stopPropagation()}
-                  onClick={() => onRemove(s.id)}
-                >
-                  ×
-                </button>
-                <span
-                  className="sticker-handle"
-                  aria-hidden="true"
-                  onPointerDown={(e) => startTransform(e, s)}
-                />
-              </>
-            )}
-          </div>
-        );
-      })}
+      <AnimatePresence>
+        {stickers.map((s) => {
+          const selected = s.id === selectedId;
+          const active = s.id === activeId;
+          return (
+            <motion.div
+              key={s.id}
+              className={`sticker${selected ? " is-selected" : ""}`}
+              style={{ left: `${s.x * 100}%`, top: `${s.y * 100}%`, width: `${s.w * 100}%`, x: "-50%", y: "-50%" }}
+              initial={{ opacity: 0, scale: 0.2, rotate: s.rot - 28 }}
+              animate={{ opacity: 1, scale: active ? 1.06 : 1, rotate: s.rot }}
+              exit={{ opacity: 0, scale: 0.3, rotate: s.rot + 20, transition: { duration: 0.18 } }}
+              transition={active ? { rotate: { duration: 0 }, scale: spring.snappy } : spring.pop}
+              tabIndex={0}
+              role="button"
+              aria-label={`Sticker: ${s.label}. Drag to move. Arrow keys move, plus and minus resize, Delete removes.`}
+              aria-pressed={selected}
+              onPointerDown={(e) => startMove(e, s)}
+              onFocus={() => onSelect(s.id)}
+              onKeyDown={(e) => onKeyDown(e, s)}
+            >
+              <img
+                src={s.src}
+                alt=""
+                draggable={false}
+                className={active ? "is-lifted" : ""}
+                style={{ aspectRatio: `1 / ${s.aspect}` }}
+              />
+              {selected && (
+                <>
+                  <button
+                    type="button"
+                    className="sticker-remove"
+                    aria-label="Remove sticker"
+                    onPointerDown={(e) => e.stopPropagation()}
+                    onClick={() => onRemove(s.id)}
+                  >
+                    ×
+                  </button>
+                  <span className="sticker-handle" aria-hidden="true" onPointerDown={(e) => startTransform(e, s)} />
+                </>
+              )}
+            </motion.div>
+          );
+        })}
+      </AnimatePresence>
     </div>
   );
 }

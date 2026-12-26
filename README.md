@@ -10,7 +10,10 @@ This is a fun and interactive web app that uses your camera to detect your mood 
 * Detect mood using AI (Gemini API, called from a server function)
 * Show emoji, mood label, intensity and a suggested caption
 * Put stickers right on the photo: meme captions, emoji, your own caption
-  text, and trending stickers from GIPHY
+  text, and reaction stickers from GIPHY (trending, search, and quick picks
+  like Bollywood, Friends, superheroes and weird faces)
+* Emerald, gold and ivory design with layered animation; the full design
+  system is in [DESIGN.md](DESIGN.md)
 * Drag stickers to move them, drag the yellow dot to resize or turn them
 * Download the finished picture, or share it on phones that support sharing
 
@@ -19,6 +22,7 @@ This is a fun and interactive web app that uses your camera to detect your mood 
 ## 🛠️ Tech Used
 
 * React (Vite)
+* Motion (animation)
 * JavaScript
 * Google Gemini API
 * GIPHY Stickers API

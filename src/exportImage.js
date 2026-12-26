@@ -22,8 +22,14 @@ export async function composeImage({ photo, stickers, moodData }) {
   canvas.height = PHOTO_H + SIDE + STRIP;
   const ctx = canvas.getContext("2d");
 
-  ctx.fillStyle = "#FFFFFF";
+  // Ivory paper with a gold leaf hairline, as on screen (DESIGN.md, Print).
+  ctx.fillStyle = "#F6F0E2";
   ctx.fillRect(0, 0, canvas.width, canvas.height);
+  ctx.strokeStyle = "#A8822F";
+  ctx.globalAlpha = 0.7;
+  ctx.lineWidth = 2;
+  ctx.strokeRect(18, 18, canvas.width - 36, canvas.height - 36);
+  ctx.globalAlpha = 1;
   ctx.drawImage(await loadImage(photo), SIDE, SIDE, PHOTO_W, PHOTO_H);
 
   const skipped = [];
@@ -51,22 +57,24 @@ export async function composeImage({ photo, stickers, moodData }) {
 
   if (moodData) {
     try {
-      await document.fonts?.load("700 64px 'Bricolage Grotesque'");
+      await document.fonts?.load("600 64px 'Fraunces'");
+      await document.fonts?.load("400 30px 'Plus Jakarta Sans'");
     } catch {
       /* fall back to the system font */
     }
     const textY = SIDE + PHOTO_H + STRIP / 2;
-    ctx.fillStyle = "#1B2333";
+    ctx.fillStyle = "#0E1F1B";
     ctx.textBaseline = "middle";
     ctx.textAlign = "left";
-    ctx.font = "700 64px 'Bricolage Grotesque', 'Helvetica Neue', Arial, sans-serif";
+    ctx.font = "600 64px 'Fraunces', Georgia, serif";
     const label = `${moodData.emoji} ${moodData.moodLabel}`;
     ctx.fillText(label, SIDE + 8, textY - 14, PHOTO_W - 220);
-    ctx.font = "400 30px 'Atkinson Hyperlegible', 'Helvetica Neue', Arial, sans-serif";
-    ctx.fillStyle = "#5B6475";
+    ctx.font = "400 30px 'Plus Jakarta Sans', 'Helvetica Neue', Arial, sans-serif";
+    ctx.fillStyle = "#4B5A55";
     ctx.fillText(`Feeling ${moodData.mood}, ${moodData.intensity} out of 10`, SIDE + 10, textY + 44, PHOTO_W - 220);
     ctx.textAlign = "right";
-    ctx.font = "400 26px 'Atkinson Hyperlegible', 'Helvetica Neue', Arial, sans-serif";
+    ctx.font = "italic 500 30px 'Fraunces', Georgia, serif";
+    ctx.fillStyle = "#A8822F";
     ctx.fillText("Mood Scanner", SIDE + PHOTO_W - 8, textY + 44);
   }
 

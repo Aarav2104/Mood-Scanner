@@ -1,0 +1,56 @@
+/* Design tokens. See DESIGN.md. Components use these and nothing else. */
+:root {
+  --night: #0c2420;
+  --velvet: #12332d;
+  --jade: #1e4d43;
+  --gold: #d9b45b;
+  --gold-deep: #a8822f;
+  --gold-light: #f1dc9c;
+  --ivory: #f6f0e2;
+  --mist: #a9bdb5;
+  --ruby: #e2445c;
+  --sapphire: #4c7be0;
+  --ink: #0e1f1b;
+
+  --font-display: "Fraunces", "Iowan Old Style", Georgia, serif;
+  --font-ui: "Plus Jakarta Sans", "Helvetica Neue", Arial, sans-serif;
+  --fs-13: 0.8125rem;
+  --fs-15: 0.9375rem;
+  --fs-16: 1rem;
+  --fs-20: 1.25rem;
+  --fs-25: 1.5625rem;
+  --fs-31: 1.9375rem;
+  --fs-39: 2.4375rem;
+  --fs-49: 3.0625rem;
+  --fs-61: 3.8125rem;
+
+  --s-4: 4px;
+  --s-8: 8px;
+  --s-12: 12px;
+  --s-16: 16px;
+  --s-24: 24px;
+  --s-32: 32px;
+  --s-48: 48px;
+  --s-64: 64px;
+  --s-96: 96px;
+
+  --r-print: 3px;
+  --r-sm: 10px;
+  --r-md: 18px;
+  --r-pill: 999px;
+
+  --shadow-print:
+    0 1px 0 rgba(241, 220, 156, 0.25) inset,
+    0 2px 4px rgba(0, 0, 0, 0.25),
+    0 18px 36px -12px rgba(0, 0, 0, 0.55),
+    0 50px 90px -30px rgba(0, 0, 0, 0.7);
+  --shadow-lift: 0 14px 24px -8px rgba(0, 0, 0, 0.55);
+  --glow-gold: 0 0 0 1px var(--gold), 0 0 24px -4px rgba(217, 180, 91, 0.55);
+
+  --dur-quick: 160ms;
+  --dur-base: 280ms;
+  --dur-slow: 520ms;
+  --dur-sheen: 1400ms;
+  --ease-out: cubic-bezier(0.16, 1, 0.3, 1);
+  --ease-in-out: cubic-bezier(0.65, 0, 0.35, 1);
+}

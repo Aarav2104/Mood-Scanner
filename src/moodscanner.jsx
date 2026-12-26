@@ -1,5 +1,18 @@
 import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  AnimatePresence,
+  MotionConfig,
+  animate,
+  motion,
+  useMotionValue,
+  useReducedMotion,
+  useSpring,
+  useAnimate,
+  useTransform,
+} from "motion/react";
+import "./design/tokens.css";
 import "./moodscanner.css";
+import { ease, spring } from "./design/motion";
 import StickerStage from "./StickerStage";
 import StickerTray from "./StickerTray";
 import { captionSticker, emojiSticker, VIBE_CAPTIONS } from "./stickers";
@@ -41,7 +54,79 @@ function canShareFiles() {
   }
 }
 
+
+const layer = {
+  initial: { opacity: 0, scale: 1.04, filter: "blur(12px)" },
+  animate: { opacity: 1, scale: 1, filter: "blur(0px)", transition: { duration: 0.52, ease: ease.out } },
+  exit: { opacity: 0, transition: { duration: 0.28 } },
+};
+
+function CountUp({ to }) {
+  const value = useMotionValue(0);
+  const shown = useTransform(value, (v) => Math.round(v));
+  useEffect(() => {
+    const controls = animate(value, to, { duration: 0.9, ease: ease.out });
+    return () => controls.stop();
+  }, [to, value]);
+  return <motion.span>{shown}</motion.span>;
+}
+
+function Words({ text, delay = 0 }) {
+  return String(text)
+    .split(" ")
+    .map((w, i) => (
+      <motion.span
+        key={`${w}-${i}`}
+        className="word"
+        initial={{ opacity: 0, y: "0.6em", rotate: -4 }}
+        animate={{ opacity: 1, y: 0, rotate: 0 }}
+        transition={{ ...spring.soft, delay: delay + i * 0.07 }}
+      >
+        {w}{" "}
+      </motion.span>
+    ));
+}
+
+function ScanOverlay() {
+  const dots = Array.from({ length: 7 * 9 }, (_, i) => ({ r: Math.floor(i / 9), c: i % 9 }));
+  return (
+    <div className="scan" aria-hidden="true">
+      <div className="scan-grid">
+        {dots.map(({ r, c }) => (
+          <motion.span
+            key={`${r}-${c}`}
+            animate={{ opacity: [0.1, 0.9, 0.1], scale: [0.6, 1, 0.6] }}
+            transition={{ duration: 1.6, repeat: Infinity, delay: (r + c) * 0.06, ease: "easeInOut" }}
+          />
+        ))}
+      </div>
+      <motion.div
+        className="scan-beam"
+        initial={{ top: "-12%" }}
+        animate={{ top: ["-12%", "100%"] }}
+        transition={{ duration: 1.5, repeat: Infinity, repeatType: "mirror", ease: ease.inOut }}
+      />
+      {["tl", "tr", "bl", "br"].map((k) => (
+        <motion.span
+          key={k}
+          className={`bracket bracket-${k}`}
+          animate={{ scale: [1, 1.12, 1], opacity: [0.7, 1, 0.7] }}
+          transition={{ duration: 1.2, repeat: Infinity, ease: "easeInOut" }}
+        />
+      ))}
+    </div>
+  );
+}
+
 export default function MoodScanner() {
+  return (
+    <MotionConfig reducedMotion="user">
+      <MoodScannerApp />
+    </MotionConfig>
+  );
+}
+
+function MoodScannerApp() {
   const videoRef = useRef(null);
   const streamRef = useRef(null);
   const slotRef = useRef(0);
@@ -55,6 +140,24 @@ export default function MoodScanner() {
   const [notice, setNotice] = useState(null);
   const [saving, setSaving] = useState(false);
   const [shareable] = useState(canShareFiles);
+  const [flash, setFlash] = useState(0);
+  const reduce = useReducedMotion();
+  const [photoScope, animatePhoto] = useAnimate();
+
+  // The print follows the pointer a little, like a card held in the hand.
+  // It stops once there is a photo to edit, so sticker dragging stays exact.
+  const tiltX = useSpring(0, spring.soft);
+  const tiltY = useSpring(0, spring.soft);
+  const tilt = (e) => {
+    if (reduce || phase === "edit") return;
+    const r = e.currentTarget.getBoundingClientRect();
+    tiltY.set(((e.clientX - r.left) / r.width - 0.5) * 12);
+    tiltX.set(-((e.clientY - r.top) / r.height - 0.5) * 12);
+  };
+  const untilt = () => {
+    tiltX.set(0);
+    tiltY.set(0);
+  };
 
   const stopStream = () => {
     streamRef.current?.getTracks().forEach((t) => t.stop());
@@ -128,6 +231,10 @@ export default function MoodScanner() {
     ctx.scale(-1, 1);
     ctx.drawImage(video, sx, sy, sw, sh, 0, 0, canvas.width, canvas.height);
     const dataURL = canvas.toDataURL("image/jpeg", 0.85);
+    setFlash((n) => n + 1);
+    if (photoScope.current && !reduce) animatePhoto(photoScope.current, { scale: [1, 0.98, 1] }, { duration: 0.3 });
+    tiltX.set(0);
+    tiltY.set(0);
     setPhoto(dataURL);
     setPhase("scanning");
 
@@ -164,7 +271,7 @@ export default function MoodScanner() {
           : "The mood reading didn't work. Check your connection and take the photo again.",
       );
     }
-  }, []);
+  }, [animatePhoto, photoScope, reduce, tiltX, tiltY]);
 
   const addSticker = (sticker) => {
     const slot = SLOTS[slotRef.current % SLOTS.length];
@@ -227,160 +334,330 @@ export default function MoodScanner() {
 
   return (
     <div className="app">
-      <header className="topbar">
+      <motion.div
+        className="lattice"
+        aria-hidden="true"
+        initial={{ opacity: 0 }}
+        animate={{ opacity: 1 }}
+        transition={{ duration: 1.2 }}
+      />
+      <motion.header
+        className="topbar"
+        initial={{ opacity: 0, y: -12 }}
+        animate={{ opacity: 1, y: 0 }}
+        transition={{ ...spring.soft, delay: 0.1 }}
+      >
         <div className="brand">
           <span className="brand-mark" aria-hidden="true" />
           Mood Scanner
         </div>
-        {phase !== "off" && (
-          <button type="button" className="btn btn-quiet" onClick={turnOff}>
-            Turn off camera
-          </button>
-        )}
-      </header>
+        <AnimatePresence>
+          {phase !== "off" && (
+            <motion.div
+              className="topbar-live"
+              initial={{ opacity: 0, x: 12 }}
+              animate={{ opacity: 1, x: 0 }}
+              exit={{ opacity: 0, x: 12 }}
+              transition={spring.snappy}
+            >
+              <span className="live-dot" aria-hidden="true" />
+              <span>Camera on</span>
+              <button type="button" className="btn btn-ghost btn-small" onClick={turnOff}>
+                Turn off
+              </button>
+            </motion.div>
+          )}
+        </AnimatePresence>
+      </motion.header>
 
       <main className="workspace">
-        <section className="booth" aria-label="Photo">
-          <div className="print">
-            <div className="print-photo">
-              {phase === "off" && (
-                <div className="photo-empty">
-                  <h1>Take a photo. Get your mood. Stick it on.</h1>
-                  <p>AI reads your expression, then you decorate the photo with stickers and save it.</p>
-                  <button type="button" className="btn btn-primary" onClick={startCamera}>
-                    Turn on camera
-                  </button>
-                </div>
-              )}
+        <section className="booth" aria-label="Photo" onPointerMove={tilt} onPointerLeave={untilt}>
+          <motion.div
+            className="print"
+            style={{ rotateX: tiltX, rotateY: tiltY }}
+            initial={{ opacity: 0, y: 48, rotate: -2.5, scale: 0.96 }}
+            animate={{ opacity: 1, y: 0, rotate: 0, scale: 1 }}
+            transition={{ ...spring.soft, delay: 0.2 }}
+          >
+            <motion.span
+              key={`sheen-${phase === "edit" ? "edit" : "start"}`}
+              className="sheen"
+              aria-hidden="true"
+              initial={{ x: "-130%" }}
+              animate={{ x: "130%" }}
+              transition={{ duration: 1.4, ease: ease.inOut, delay: phase === "edit" ? 0.5 : 0.9 }}
+            />
+            <div className="print-photo" ref={photoScope}>
+              <AnimatePresence initial={false}>
+                {phase === "off" && (
+                  <motion.div key="off" className="photo-layer photo-empty" {...layer}>
+                    <motion.h1
+                      initial={{ opacity: 0, y: 18 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      transition={{ ...spring.soft, delay: 0.45 }}
+                    >
+                      Take a photo. Get your mood. Crown it with stickers.
+                    </motion.h1>
+                    <motion.p
+                      initial={{ opacity: 0, y: 12 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      transition={{ ...spring.soft, delay: 0.6 }}
+                    >
+                      AI reads your expression, then you dress up the photo with captions and reaction stickers.
+                    </motion.p>
+                    <motion.button
+                      type="button"
+                      className="btn btn-primary"
+                      onClick={startCamera}
+                      initial={{ opacity: 0, y: 10 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      transition={{ ...spring.soft, delay: 0.75 }}
+                      whileTap={{ scale: 0.97 }}
+                    >
+                      Turn on camera
+                    </motion.button>
+                  </motion.div>
+                )}
 
-              {phase === "live" && (
-                <>
-                  <video ref={videoRef} className="live-video" muted playsInline />
-                  <div className="face-guide" aria-hidden="true" />
-                </>
-              )}
+                {phase === "live" && (
+                  <motion.div key="live" className="photo-layer" {...layer}>
+                    <video ref={videoRef} className="live-video" muted playsInline />
+                    <motion.div
+                      className="face-guide"
+                      aria-hidden="true"
+                      animate={{ scale: [1, 1.03, 1], opacity: [0.55, 0.9, 0.55] }}
+                      transition={{ duration: 2.4, repeat: Infinity, ease: "easeInOut" }}
+                    />
+                  </motion.div>
+                )}
 
-              {phase === "scanning" && photo && (
-                <div className="scanning">
-                  <img className="stage-photo" src={photo} alt="Your photo" />
-                  <div className="scan-sweep" aria-hidden="true" />
-                </div>
-              )}
+                {phase === "scanning" && photo && (
+                  <motion.div key="scan" className="photo-layer" {...layer}>
+                    <img className="stage-photo" src={photo} alt="Your photo" />
+                    <ScanOverlay />
+                  </motion.div>
+                )}
 
-              {phase === "edit" && photo && (
-                <StickerStage
-                  photo={photo}
-                  stickers={stickers}
-                  selectedId={selectedId}
-                  onSelect={setSelectedId}
-                  onChange={changeSticker}
-                  onRemove={removeSticker}
-                />
-              )}
+                {phase === "edit" && photo && (
+                  <motion.div key="edit" className="photo-layer" {...layer}>
+                    <StickerStage
+                      photo={photo}
+                      stickers={stickers}
+                      selectedId={selectedId}
+                      onSelect={setSelectedId}
+                      onChange={changeSticker}
+                      onRemove={removeSticker}
+                    />
+                  </motion.div>
+                )}
+              </AnimatePresence>
+
+              <AnimatePresence>
+                {flash > 0 && (
+                  <motion.div
+                    key={`flash-${flash}`}
+                    className="flash"
+                    aria-hidden="true"
+                    initial={{ opacity: 0.95 }}
+                    animate={{ opacity: 0 }}
+                    transition={{ duration: 0.45, ease: ease.out }}
+                  />
+                )}
+              </AnimatePresence>
             </div>
 
             <div className="print-caption" aria-live="polite">
-              {phase === "edit" && moodData ? (
-                <>
-                  <span className="caption-mood">
-                    {moodData.emoji} {moodData.moodLabel}
-                  </span>
-                  <span className="caption-meta">
-                    Feeling {moodData.mood}, {moodData.intensity} out of 10
-                  </span>
-                </>
-              ) : (
-                <span className="caption-placeholder">{captionLine}</span>
-              )}
+              <AnimatePresence mode="wait" initial={false}>
+                {phase === "edit" && moodData ? (
+                  <motion.div key="mood" className="caption-inner" exit={{ opacity: 0 }}>
+                    <span className="caption-mood">
+                      <motion.span
+                        className="caption-emoji"
+                        initial={{ scale: 0, rotate: -30 }}
+                        animate={{ scale: 1, rotate: 0 }}
+                        transition={spring.pop}
+                      >
+                        {moodData.emoji}
+                      </motion.span>{" "}
+                      <Words text={moodData.moodLabel} delay={0.15} />
+                    </span>
+                    <motion.span
+                      className="caption-meta"
+                      initial={{ opacity: 0 }}
+                      animate={{ opacity: 1 }}
+                      transition={{ delay: 0.5 }}
+                    >
+                      Feeling {moodData.mood}, <CountUp to={moodData.intensity} /> out of 10
+                    </motion.span>
+                  </motion.div>
+                ) : (
+                  <motion.span
+                    key={phase}
+                    className="caption-placeholder"
+                    initial={{ opacity: 0, y: 6 }}
+                    animate={{ opacity: 1, y: 0 }}
+                    exit={{ opacity: 0, y: -6 }}
+                    transition={{ duration: 0.25 }}
+                  >
+                    {captionLine}
+                  </motion.span>
+                )}
+              </AnimatePresence>
             </div>
-          </div>
+          </motion.div>
 
           <div className="booth-actions">
-            {phase === "live" && (
-              <button type="button" className="btn btn-primary btn-shutter" onClick={takePhoto}>
-                Take photo
-              </button>
-            )}
-            {phase === "edit" && (
-              <>
-                <button type="button" className="btn btn-primary" onClick={download} disabled={saving}>
-                  {saving ? "Saving…" : "Download picture"}
-                </button>
-                {shareable && (
-                  <button type="button" className="btn btn-quiet" onClick={share} disabled={saving}>
-                    Share
-                  </button>
-                )}
-                <button type="button" className="btn btn-quiet" onClick={retake}>
-                  Retake
-                </button>
-              </>
-            )}
+            <AnimatePresence mode="popLayout" initial={false}>
+              {phase === "live" && (
+                <motion.button
+                  key="shutter"
+                  type="button"
+                  className="btn btn-primary btn-shutter"
+                  onClick={takePhoto}
+                  initial={{ opacity: 0, y: 12 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0, y: 8 }}
+                  transition={spring.snappy}
+                  whileTap={{ scale: 0.95 }}
+                >
+                  <span className="shutter-ring" aria-hidden="true" />
+                  Take photo
+                </motion.button>
+              )}
+              {phase === "edit" &&
+                [
+                  { id: "dl", el: (
+                    <button type="button" className="btn btn-primary" onClick={download} disabled={saving}>
+                      {saving ? "Saving…" : "Download picture"}
+                    </button>
+                  ) },
+                  shareable && { id: "share", el: (
+                    <button type="button" className="btn btn-ghost" onClick={share} disabled={saving}>
+                      Share
+                    </button>
+                  ) },
+                  { id: "retake", el: (
+                    <button type="button" className="btn btn-ghost" onClick={retake}>
+                      Retake
+                    </button>
+                  ) },
+                ]
+                  .filter(Boolean)
+                  .map((b, i) => (
+                    <motion.div
+                      key={b.id}
+                      initial={{ opacity: 0, y: 12 }}
+                      animate={{ opacity: 1, y: 0 }}
+                      exit={{ opacity: 0 }}
+                      transition={{ ...spring.snappy, delay: 0.35 + i * 0.06 }}
+                    >
+                      {b.el}
+                    </motion.div>
+                  ))}
+            </AnimatePresence>
           </div>
 
-          {error && (
-            <div className="message message-error" role="alert">
-              <span>{error}</span>
-              <button type="button" className="link" onClick={() => setError(null)}>
-                Dismiss
-              </button>
-            </div>
-          )}
-          {notice && (
-            <div className="message" role="status">
-              <span>{notice}</span>
-              <button type="button" className="link" onClick={() => setNotice(null)}>
-                Dismiss
-              </button>
-            </div>
-          )}
+          <AnimatePresence>
+            {error && (
+              <motion.div
+                key="error"
+                className="message message-error"
+                role="alert"
+                initial={{ opacity: 0, y: -6 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0 }}
+              >
+                <span>{error}</span>
+                <button type="button" className="link" onClick={() => setError(null)}>
+                  Dismiss
+                </button>
+              </motion.div>
+            )}
+            {notice && (
+              <motion.div
+                key="notice"
+                className="message"
+                role="status"
+                initial={{ opacity: 0, y: -6 }}
+                animate={{ opacity: 1, y: 0 }}
+                exit={{ opacity: 0 }}
+              >
+                <span>{notice}</span>
+                <button type="button" className="link" onClick={() => setNotice(null)}>
+                  Dismiss
+                </button>
+              </motion.div>
+            )}
+          </AnimatePresence>
         </section>
 
         <aside className="panel">
-          {phase === "edit" && moodData ? (
-            <>
-              <div className="reading">
-                <p className="reading-text">{moodData.description}</p>
-                <div
-                  className="meter"
-                  role="meter"
-                  aria-valuemin={1}
-                  aria-valuemax={10}
-                  aria-valuenow={moodData.intensity}
-                  aria-label="Mood intensity"
-                >
-                  {Array.from({ length: 10 }, (_, i) => (
-                    <span key={i} className={i < moodData.intensity ? "on" : ""} />
-                  ))}
+          <AnimatePresence mode="wait">
+            {phase === "edit" && moodData ? (
+              <motion.div
+                key="edit-panel"
+                className="panel-inner"
+                initial={{ opacity: 0, x: 24 }}
+                animate={{ opacity: 1, x: 0 }}
+                exit={{ opacity: 0, x: 12 }}
+                transition={{ ...spring.soft, delay: 0.2 }}
+              >
+                <div className="reading">
+                  <p className="reading-text">{moodData.description}</p>
+                  <div
+                    className="meter"
+                    role="meter"
+                    aria-valuemin={1}
+                    aria-valuemax={10}
+                    aria-valuenow={moodData.intensity}
+                    aria-label="Mood intensity"
+                  >
+                    {Array.from({ length: 10 }, (_, i) => (
+                      <span key={i}>
+                        {i < moodData.intensity && (
+                          <motion.i
+                            initial={{ scaleY: 0 }}
+                            animate={{ scaleY: 1 }}
+                            transition={{ ...spring.pop, delay: 0.45 + i * 0.05 }}
+                          />
+                        )}
+                      </span>
+                    ))}
+                  </div>
+                  {moodData.memeReason && <p className="reading-why">{moodData.memeReason}</p>}
                 </div>
-                {moodData.memeReason && <p className="reading-why">{moodData.memeReason}</p>}
-              </div>
-              <StickerTray moodData={moodData} onAdd={addSticker} />
-              <p className="hint">
-                Drag a sticker to move it. Drag its yellow dot to resize or turn it. Keep stickers off your face so it
-                still shows.
-              </p>
-            </>
-          ) : (
-            <ol className="steps">
-              <li>
-                <strong>Take a photo</strong>
-                <span>Face the camera in good light.</span>
-              </li>
-              <li>
-                <strong>Get your mood</strong>
-                <span>Google Gemini reads your expression and suggests a caption.</span>
-              </li>
-              <li>
-                <strong>Add stickers</strong>
-                <span>Place captions, emoji and trending GIPHY stickers right on the photo.</span>
-              </li>
-              <li>
-                <strong>Save it</strong>
-                <span>Download the picture or share it.</span>
-              </li>
-            </ol>
-          )}
+                <StickerTray moodData={moodData} onAdd={addSticker} />
+                <p className="hint">
+                  Drag a sticker to move it. Drag its gold dot to resize or turn it. Keep stickers off your face so it
+                  still shows.
+                </p>
+              </motion.div>
+            ) : (
+              <motion.ol
+                key="steps"
+                className="steps"
+                initial="hidden"
+                animate="show"
+                exit={{ opacity: 0 }}
+                variants={{ show: { transition: { staggerChildren: 0.08, delayChildren: 0.5 } } }}
+              >
+                {[
+                  ["Take a photo", "Face the camera in good light."],
+                  ["Get your mood", "Google Gemini reads your expression and suggests a caption."],
+                  ["Add stickers", "Captions, emoji and reaction stickers from GIPHY go right on the photo."],
+                  ["Save it", "Download the picture or share it."],
+                ].map(([title, text]) => (
+                  <motion.li
+                    key={title}
+                    variants={{ hidden: { opacity: 0, x: 16 }, show: { opacity: 1, x: 0, transition: spring.soft } }}
+                  >
+                    <strong>{title}</strong>
+                    <span>{text}</span>
+                  </motion.li>
+                ))}
+              </motion.ol>
+            )}
+          </AnimatePresence>
         </aside>
       </main>
 
