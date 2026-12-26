@@ -6,11 +6,13 @@ This is a fun and interactive web app that uses your camera to detect your mood 
 
 ## ✨ Features
 
-* Capture image using webcam
-* Detect mood using AI (Gemini API)
-* Show emoji and mood description
-* Choose different meme styles
-* Generate and download sticker
+* Take a photo with your webcam
+* Detect mood using AI (Gemini API, called from a server function)
+* Show emoji, mood label, intensity and a suggested caption
+* Put stickers right on the photo: meme captions, emoji, your own caption
+  text, and trending stickers from GIPHY
+* Drag stickers to move them, drag the yellow dot to resize or turn them
+* Download the finished picture, or share it on phones that support sharing
 
 ---
 
@@ -19,6 +21,7 @@ This is a fun and interactive web app that uses your camera to detect your mood 
 * React (Vite)
 * JavaScript
 * Google Gemini API
+* GIPHY Stickers API
 * HTML Canvas
 
 ---
@@ -44,7 +47,14 @@ npm install
 GEMINI_API_KEY=your_api_key_here
 ```
 
-The key has no `VITE_` prefix on purpose: Vite only puts `VITE_` variables in
+To turn on trending stickers, also add a free GIPHY key from
+https://developers.giphy.com/dashboard/ :
+
+```
+VITE_GIPHY_API_KEY=your_giphy_key_here
+```
+
+The Gemini key has no `VITE_` prefix on purpose: Vite only puts `VITE_` variables in
 the browser bundle. The page calls `/api/analyze-mood`, a server function that
 adds the key and talks to Gemini, so the key never reaches the browser.
 
@@ -62,15 +72,18 @@ npm run dev
 * Camera permission is required
 * The Gemini key stays on the server (`api/analyze-mood.js`)
 * On Vercel, set `GEMINI_API_KEY` in Project Settings → Environment Variables
-* Run the server tests with `npm test`
+* `VITE_GIPHY_API_KEY` is meant to be public: GIPHY's rules ask apps to load
+  stickers straight from GIPHY rather than through a server. A new GIPHY key
+  allows about 100 requests an hour; apply for a production key if the site
+  gets busy
+* Run the tests with `npm test`
 
 ---
 
 ## 💡 Future ideas
 
-* Add real meme templates
-* Improve UI
-* Add sharing feature
+* Mood history
+* Find the face so new stickers avoid it automatically
 
 # React + Vite
 
