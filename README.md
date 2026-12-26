@@ -12,8 +12,13 @@ This is a fun and interactive web app that uses your camera to detect your mood 
 * Put stickers right on the photo: meme captions, emoji, your own caption
   text, and reaction stickers from GIPHY (trending, search, and quick picks
   like Bollywood, Friends, superheroes and weird faces)
-* Emerald, gold and ivory design with layered animation; the full design
-  system is in [DESIGN.md](DESIGN.md)
+* "Closest memes to your expression": Gemini scores what your face and hands
+  are doing (shock, smug grin, side-eye, pointing, ok gesture and more), and
+  the app ranks famous reaction memes by how well they match, loaded live
+  from GIPHY, one tap to put on the photo
+* Emerald, gold and ivory design with frosted glass panels, layered
+  animation and an animated stick-figure buddy; the full design system is in
+  [DESIGN.md](DESIGN.md)
 * Drag stickers to move them, drag the yellow dot to resize or turn them
 * Download the finished picture, or share it on phones that support sharing
 

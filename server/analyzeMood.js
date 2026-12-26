@@ -12,7 +12,16 @@ export const MAX_IMAGE_BASE64_LENGTH = 1_500_000;
 const MOODS = ["happy", "sad", "angry", "surprised", "neutral", "fearful", "disgusted"];
 const MEMES = ["drake", "npc", "sigma", "this-is-fine", "distracted", "gigachad", "crying-cat", "stonks"];
 
-const PROMPT = `Analyze this person's facial expression and mood. Respond ONLY with valid JSON, no markdown or extra text:
+// Expression and gesture cues, each scored 0-10. The page matches these
+// against reaction-meme templates (src/memes.js). They describe what the face
+// and hands are doing, never who the person looks like.
+export const EXPRESSIONS = [
+  "happy", "laughing", "sad", "crying", "angry", "shocked", "smug", "side_eye",
+  "unimpressed", "disgusted", "confused", "nervous", "excited", "squint",
+  "eyebrow_raise", "thinking", "hand_over_mouth", "pointing", "ok_gesture", "fist_bite",
+];
+
+const PROMPT = `Analyze this person's facial expression, mood and any hand gesture. Describe only what the face and hands are doing. Do not identify the person or say who they resemble. Respond ONLY with valid JSON, no markdown or extra text:
 {
   "mood": "happy|sad|angry|surprised|neutral|fearful|disgusted",
   "emoji": "single most fitting emoji",
@@ -20,8 +29,10 @@ const PROMPT = `Analyze this person's facial expression and mood. Respond ONLY w
   "intensity": 1-10,
   "description": "one playful sentence about their vibe",
   "recommendedMeme": "one of: drake|npc|sigma|this-is-fine|distracted|gigachad|crying-cat|stonks",
-  "memeReason": "one witty sentence why this meme fits"
-}`;
+  "memeReason": "one witty sentence why this meme fits",
+  "expressions": { ${EXPRESSIONS.map((k) => `"${k}": 0-10`).join(", ")} }
+}
+Score every expression key from 0 (not present) to 10 (very strong). Gesture keys (hand_over_mouth, pointing, ok_gesture, fist_bite) are 0 unless a hand is clearly doing that.`;
 
 function json(status, body) {
   return Response.json(body, { status });
@@ -42,6 +53,12 @@ export function cleanMoodResult(raw) {
     description: text(raw?.description, 300),
     recommendedMeme: MEMES.includes(raw?.recommendedMeme) ? raw.recommendedMeme : MEMES[0],
     memeReason: text(raw?.memeReason, 300),
+    expressions: Object.fromEntries(
+      EXPRESSIONS.map((k) => {
+        const v = Number(raw?.expressions?.[k]);
+        return [k, Number.isFinite(v) ? Math.min(10, Math.max(0, Math.round(v))) : 0];
+      }),
+    ),
   };
 }
 

@@ -64,7 +64,12 @@ test("upstream errors become 502 and do not leak details", async () => {
 });
 
 test("cleanMoodResult keeps values in range", () => {
-  const c = cleanMoodResult({ mood: "ecstatic", intensity: 42, recommendedMeme: "unknown", moodLabel: 5 });
+  const c = cleanMoodResult({ mood: "ecstatic", intensity: 42, recommendedMeme: "unknown", moodLabel: 5, expressions: { shocked: 14, smug: "7", pointing: -3, hacked: 9 } });
+  assert.equal(c.expressions.shocked, 10);
+  assert.equal(c.expressions.smug, 7);
+  assert.equal(c.expressions.pointing, 0);
+  assert.equal(c.expressions.laughing, 0);
+  assert.ok(!("hacked" in c.expressions));
   assert.equal(c.mood, "neutral");
   assert.equal(c.intensity, 10);
   assert.equal(c.recommendedMeme, "drake");

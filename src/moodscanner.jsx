@@ -15,6 +15,8 @@ import "./moodscanner.css";
 import { ease, spring } from "./design/motion";
 import StickerStage from "./StickerStage";
 import StickerTray from "./StickerTray";
+import MemeMatch from "./MemeMatch";
+import Mascot from "./Mascot";
 import { captionSticker, emojiSticker, VIBE_CAPTIONS } from "./stickers";
 import { composeImage } from "./exportImage";
 
@@ -334,6 +336,11 @@ function MoodScannerApp() {
 
   return (
     <div className="app">
+      <div className="aurora" aria-hidden="true">
+        <span />
+        <span />
+        <span />
+      </div>
       <motion.div
         className="lattice"
         aria-hidden="true"
@@ -592,6 +599,14 @@ function MoodScannerApp() {
         </section>
 
         <aside className="panel">
+          <Mascot
+            pose={phase === "edit" ? moodData?.mood : phase === "off" ? "idle" : phase}
+            line={
+              phase === "edit" && moodData
+                ? `Very “${moodData.moodLabel}”. Your closest memes are below the photo.`
+                : undefined
+            }
+          />
           <AnimatePresence mode="wait">
             {phase === "edit" && moodData ? (
               <motion.div
@@ -660,6 +675,20 @@ function MoodScannerApp() {
           </AnimatePresence>
         </aside>
       </main>
+
+      <AnimatePresence>
+        {phase === "edit" && moodData && (
+          <motion.div
+            key="memes"
+            initial={{ opacity: 0, y: 30 }}
+            animate={{ opacity: 1, y: 0 }}
+            exit={{ opacity: 0, y: 20 }}
+            transition={{ ...spring.soft, delay: 0.3 }}
+          >
+            <MemeMatch moodData={moodData} onAdd={addSticker} />
+          </motion.div>
+        )}
+      </AnimatePresence>
 
       <footer className="footer">
         Your photo goes to Google Gemini for the mood reading. This site doesn't keep it.

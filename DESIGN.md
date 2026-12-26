@@ -44,6 +44,23 @@ for large text and rules, never for small text.
 - Headline line-height 1.02, tracking −0.02em. Body line-height 1.55.
 - Sentence case everywhere. No all-caps labels.
 
+## Glass
+
+Panels float over the page as frosted glass: a see-through emerald fill, a
+20px blur, a faint gold edge and a thin white highlight along the top. Behind
+the glass, three soft lights (gold, ruby, sapphire) drift slowly, so the
+blur always has something moving under it.
+
+| Token | Value | Use |
+| --- | --- | --- |
+| `--glass-fill` | `rgba(18, 51, 45, .42)` | Tray, meme cards, bubble, ghost buttons |
+| `--glass-fill-strong` | `rgba(18, 51, 45, .62)` | Messages, where text must stay readable |
+| `--glass-edge` | `rgba(241, 220, 156, .22)` | 1px border |
+| `--glass-shine` | `rgba(255, 255, 255, .12)` | Inset top highlight |
+| `--glass-blur` | `blur(20px) saturate(150%)` | `backdrop-filter` |
+
+The print is never glass. It is the one solid object on the page.
+
 ## Space, radius, elevation
 
 - Space (4pt grid): 4, 8, 12, 16, 24, 32, 48, 64, 96.
@@ -89,9 +106,18 @@ Choreography:
    settles it.
 7. **Tray.** Chips and tabs share one sliding gold highlight (a shared
    layout element), and tiles stagger in at 25ms each.
+8. **Memes.** Meme cards flip up into place one after another, the match
+   bars fill, and the best match gets a gold ribbon that pops on.
+9. **Buddy.** The stick figure acts out each step: waves at the start,
+   frames the shot while the camera is on, peers through a magnifier during
+   the scan, then acts out the mood (jumps for happy, slumps for sad, stomps
+   for angry, throws its arms up for surprised, shrugs for neutral, shivers
+   for fearful, leans away for disgusted). The aurora lights drift on a
+   22 to 28 second loop.
 
-Reduced motion: with the system setting on, transforms, the tilt, the sweep
-and the stagger are off. Fades stay, so changes are still visible.
+Reduced motion: with the system setting on, transforms, the tilt, the sweep,
+the stagger, the buddy's loops and the drifting lights are off. Fades stay,
+so changes are still visible.
 
 ## Components
 
@@ -107,8 +133,19 @@ and the stagger are off. Fades stay, so changes are still visible.
   to remove.
 - **Tray tile.** Velvet tile, 10px radius, lifts 2px on hover.
 - **Meter.** Ten gold bars on jade.
+- **Mood buddy.** A gold-line stick figure, 104 by 140, with a glass speech
+  bubble beside it. Original drawing; poses are listed under Motion.
+- **Meme card.** Glass card: the meme from GIPHY, its name, its caption, a
+  match bar with the percentage, "Put on photo" and "Add caption".
 
-## Stickers
+## Stickers and meme matching
+
+- **Closest memes:** Gemini scores 20 expression and gesture cues from the
+  photo (shocked, smug, side-eye, unimpressed, pointing, ok gesture, fist
+  bite, hand over mouth and so on), never who the person looks like.
+  `src/memes.js` lists famous reaction memes, each described by the same
+  cues, a caption and a GIPHY search phrase. The match is a weighted average
+  of the cues each meme shows; the top four are shown with their score.
 
 - **For this mood:** captions and emoji made in code (SVG), so they look the
   same in the download. No outside images.

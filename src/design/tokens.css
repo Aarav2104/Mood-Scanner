@@ -47,6 +47,12 @@
   --shadow-lift: 0 14px 24px -8px rgba(0, 0, 0, 0.55);
   --glow-gold: 0 0 0 1px var(--gold), 0 0 24px -4px rgba(217, 180, 91, 0.55);
 
+  --glass-fill: rgba(18, 51, 45, 0.42);
+  --glass-fill-strong: rgba(18, 51, 45, 0.62);
+  --glass-edge: rgba(241, 220, 156, 0.22);
+  --glass-shine: rgba(255, 255, 255, 0.12);
+  --glass-blur: blur(20px) saturate(150%);
+
   --dur-quick: 160ms;
   --dur-base: 280ms;
   --dur-slow: 520ms;
