@@ -41,8 +41,12 @@ npm install
 3. Create a `.env` file and add your API key
 
 ```id="e460vq"
-VITE_GEMINI_API_KEY=your_api_key_here
+GEMINI_API_KEY=your_api_key_here
 ```
+
+The key has no `VITE_` prefix on purpose: Vite only puts `VITE_` variables in
+the browser bundle. The page calls `/api/analyze-mood`, a server function that
+adds the key and talks to Gemini, so the key never reaches the browser.
 
 4. Run the project
 
@@ -56,7 +60,9 @@ npm run dev
 
 * Don’t upload your `.env` file
 * Camera permission is required
-* API key is used on frontend (not secure for production)
+* The Gemini key stays on the server (`api/analyze-mood.js`)
+* On Vercel, set `GEMINI_API_KEY` in Project Settings → Environment Variables
+* Run the server tests with `npm test`
 
 ---
 

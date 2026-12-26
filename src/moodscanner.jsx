@@ -111,44 +111,19 @@ export default function MoodScanner() {
     try {
       setLoading(true);
       const base64 = dataURL.split(",")[1];
-      console.log("API KEY:", import.meta.env.VITE_GEMINI_API_KEY);
-      const GEMINI_API_KEY = import.meta.env.VITE_GEMINI_API_KEY;
-      const response = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${GEMINI_API_KEY}`,
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            contents: [
-              {
-                parts: [
-                  { inline_data: { mime_type: "image/jpeg", data: base64 } },
-                  {
-                    text: `Analyze this person's facial expression and mood. Respond ONLY with valid JSON, no markdown or extra text:
-{
-  "mood": "happy|sad|angry|surprised|neutral|fearful|disgusted",
-  "emoji": "single most fitting emoji",
-  "moodLabel": "catchy 2-3 word mood description",
-  "intensity": 1-10,
-  "description": "one playful sentence about their vibe",
-  "recommendedMeme": "one of: drake|npc|sigma|this-is-fine|distracted|gigachad|crying-cat|stonks",
-  "memeReason": "one witty sentence why this meme fits"
-}`,
-                  },
-                ],
-              },
-            ],
-          }),
-        }
-      );
+      // The Gemini call runs on the server (api/analyze-mood.js), so the API key
+      // never reaches the browser.
+      const response = await fetch("/api/analyze-mood", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ image: base64 }),
+      });
 
       clearInterval(interval);
       setScanProgress(100);
 
-      const data = await response.json();
-      const text = data.candidates?.[0]?.content?.parts?.[0]?.text || "";
-      const clean = text.replace(/```json|```/g, "").trim();
-      const parsed = JSON.parse(clean);
+      const parsed = await response.json();
+      if (!response.ok) throw new Error(parsed?.error || "Mood analysis failed");
 
       setMoodData(parsed);
       const recMeme = MEME_TEMPLATES.find((m) => m.id === parsed.recommendedMeme) || MEME_TEMPLATES[0];

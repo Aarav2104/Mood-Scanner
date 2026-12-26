@@ -1,0 +1,94 @@
+import { test } from "node:test";
+import assert from "node:assert/strict";
+import http from "node:http";
+import { handleAnalyzeMood, cleanMoodResult, MAX_IMAGE_BASE64_LENGTH } from "../server/analyzeMood.js";
+import { analyzeMoodMiddleware } from "../server/devMiddleware.js";
+import { POST } from "../api/analyze-mood.js";
+
+const IMG = "/9j/4AAQSkZJRgABAQAAAQABAAD="; // tiny base64 stand-in
+
+function post(body) {
+  return new Request("http://x/api/analyze-mood", {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: typeof body === "string" ? body : JSON.stringify(body),
+  });
+}
+
+function geminiReply(obj, wrap = false) {
+  const t = wrap ? "```json\n" + JSON.stringify(obj) + "\n```" : JSON.stringify(obj);
+  return async () => Response.json({ candidates: [{ content: { parts: [{ text: t }] } }] });
+}
+
+test("sends the key in a header, not the URL, and returns cleaned mood data", async () => {
+  let seen;
+  const fetchImpl = async (url, init) => {
+    seen = { url, init };
+    return geminiReply({ mood: "happy", emoji: "😄", moodLabel: "Sunny Side", intensity: 8, description: "d", recommendedMeme: "stonks", memeReason: "r" }, true)();
+  };
+  const res = await handleAnalyzeMood(post({ image: IMG }), { apiKey: "secret-key", fetchImpl });
+  assert.equal(res.status, 200);
+  const data = await res.json();
+  assert.equal(data.mood, "happy");
+  assert.equal(data.recommendedMeme, "stonks");
+  assert.ok(!seen.url.includes("secret-key"));
+  assert.equal(seen.init.headers["x-goog-api-key"], "secret-key");
+  assert.equal(JSON.parse(seen.init.body).contents[0].parts[0].inline_data.data, IMG);
+  assert.ok(!JSON.stringify(data).includes("secret-key"));
+});
+
+test("missing key gives a 500 without calling Gemini", async () => {
+  let called = false;
+  const res = await handleAnalyzeMood(post({ image: IMG }), { apiKey: "", fetchImpl: async () => { called = true; } });
+  assert.equal(res.status, 500);
+  assert.equal(called, false);
+});
+
+test("rejects bad requests", async () => {
+  const opts = { apiKey: "k", fetchImpl: async () => { throw new Error("should not be called"); } };
+  assert.equal((await handleAnalyzeMood(new Request("http://x", { method: "GET" }), opts)).status, 405);
+  assert.equal((await handleAnalyzeMood(post("not json"), opts)).status, 400);
+  assert.equal((await handleAnalyzeMood(post({}), opts)).status, 400);
+  assert.equal((await handleAnalyzeMood(post({ image: "<script>" }), opts)).status, 400);
+  assert.equal((await handleAnalyzeMood(post({ image: "A".repeat(MAX_IMAGE_BASE64_LENGTH + 1) }), opts)).status, 413);
+});
+
+test("upstream errors become 502 and do not leak details", async () => {
+  const bad = await handleAnalyzeMood(post({ image: IMG }), { apiKey: "k", fetchImpl: async () => new Response("API key not valid k", { status: 400 }) });
+  assert.equal(bad.status, 502);
+  assert.ok(!(await bad.text()).includes("API key"));
+  const garbled = await handleAnalyzeMood(post({ image: IMG }), { apiKey: "k", fetchImpl: async () => Response.json({ candidates: [{ content: { parts: [{ text: "not json" }] } }] }) });
+  assert.equal(garbled.status, 502);
+  const down = await handleAnalyzeMood(post({ image: IMG }), { apiKey: "k", fetchImpl: async () => { throw new Error("offline"); } });
+  assert.equal(down.status, 502);
+});
+
+test("cleanMoodResult keeps values in range", () => {
+  const c = cleanMoodResult({ mood: "ecstatic", intensity: 42, recommendedMeme: "unknown", moodLabel: 5 });
+  assert.equal(c.mood, "neutral");
+  assert.equal(c.intensity, 10);
+  assert.equal(c.recommendedMeme, "drake");
+  assert.equal(c.moodLabel, "Mystery Mood");
+});
+
+test("Vercel entry reads GEMINI_API_KEY from the environment", async () => {
+  delete process.env.GEMINI_API_KEY;
+  const res = await POST(post({ image: IMG }));
+  assert.equal(res.status, 500);
+});
+
+test("dev middleware serves the endpoint through a real HTTP server", async () => {
+  const realFetch = globalThis.fetch;
+  const mw = analyzeMoodMiddleware(() => "");
+  const server = http.createServer((req, res) => mw(req, res, () => { res.statusCode = 404; res.end("next"); }));
+  await new Promise((r) => server.listen(0, r));
+  const base = `http://127.0.0.1:${server.address().port}`;
+  try {
+    const r1 = await realFetch(`${base}/api/analyze-mood`, { method: "POST", headers: { "Content-Type": "application/json" }, body: JSON.stringify({ image: IMG }) });
+    assert.equal(r1.status, 500); // no key configured in this test
+    const r2 = await realFetch(`${base}/other`);
+    assert.equal(r2.status, 404);
+  } finally {
+    server.close();
+  }
+});

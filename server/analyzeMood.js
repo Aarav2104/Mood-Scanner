@@ -1,0 +1,113 @@
+// Server-side mood analysis. This file runs only on the server (a Vercel
+// Function in production, the Vite dev server locally), so the Gemini API key
+// never reaches the browser.
+
+const GEMINI_URL =
+  "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent";
+
+// A 640x480 JPEG at quality 0.85 is usually well under 200 KB of base64.
+// The cap stops the endpoint being used to send large files through the key.
+export const MAX_IMAGE_BASE64_LENGTH = 1_500_000;
+
+const MOODS = ["happy", "sad", "angry", "surprised", "neutral", "fearful", "disgusted"];
+const MEMES = ["drake", "npc", "sigma", "this-is-fine", "distracted", "gigachad", "crying-cat", "stonks"];
+
+const PROMPT = `Analyze this person's facial expression and mood. Respond ONLY with valid JSON, no markdown or extra text:
+{
+  "mood": "happy|sad|angry|surprised|neutral|fearful|disgusted",
+  "emoji": "single most fitting emoji",
+  "moodLabel": "catchy 2-3 word mood description",
+  "intensity": 1-10,
+  "description": "one playful sentence about their vibe",
+  "recommendedMeme": "one of: drake|npc|sigma|this-is-fine|distracted|gigachad|crying-cat|stonks",
+  "memeReason": "one witty sentence why this meme fits"
+}`;
+
+function json(status, body) {
+  return Response.json(body, { status });
+}
+
+function text(value, max) {
+  return typeof value === "string" ? value.slice(0, max) : "";
+}
+
+// Keep only the fields the page uses, in the shapes it expects.
+export function cleanMoodResult(raw) {
+  const intensity = Math.round(Number(raw?.intensity));
+  return {
+    mood: MOODS.includes(raw?.mood) ? raw.mood : "neutral",
+    emoji: text(raw?.emoji, 16) || "🙂",
+    moodLabel: text(raw?.moodLabel, 60) || "Mystery Mood",
+    intensity: Number.isFinite(intensity) ? Math.min(10, Math.max(1, intensity)) : 5,
+    description: text(raw?.description, 300),
+    recommendedMeme: MEMES.includes(raw?.recommendedMeme) ? raw.recommendedMeme : MEMES[0],
+    memeReason: text(raw?.memeReason, 300),
+  };
+}
+
+export async function handleAnalyzeMood(request, { apiKey, fetchImpl = fetch } = {}) {
+  if (request.method !== "POST") {
+    return json(405, { error: "Use POST." });
+  }
+  if (!apiKey) {
+    console.error("GEMINI_API_KEY is not set on the server.");
+    return json(500, { error: "The server is missing its Gemini API key." });
+  }
+
+  let body;
+  try {
+    body = await request.json();
+  } catch {
+    return json(400, { error: "Send JSON with an image field." });
+  }
+
+  const image = body?.image;
+  if (typeof image !== "string" || image.length === 0) {
+    return json(400, { error: "Missing image." });
+  }
+  if (image.length > MAX_IMAGE_BASE64_LENGTH) {
+    return json(413, { error: "Image is too large." });
+  }
+  if (!/^[A-Za-z0-9+/]+={0,2}$/.test(image)) {
+    return json(400, { error: "Image must be base64 JPEG data." });
+  }
+
+  let upstream;
+  try {
+    upstream = await fetchImpl(GEMINI_URL, {
+      method: "POST",
+      headers: {
+        "Content-Type": "application/json",
+        // Sent as a header, not in the URL, so it stays out of request logs.
+        "x-goog-api-key": apiKey,
+      },
+      body: JSON.stringify({
+        contents: [
+          {
+            parts: [
+              { inline_data: { mime_type: "image/jpeg", data: image } },
+              { text: PROMPT },
+            ],
+          },
+        ],
+      }),
+    });
+  } catch (e) {
+    console.error("Gemini request failed:", e?.message);
+    return json(502, { error: "Could not reach the mood AI." });
+  }
+
+  if (!upstream.ok) {
+    console.error("Gemini returned status", upstream.status);
+    return json(502, { error: "The mood AI could not read this photo." });
+  }
+
+  try {
+    const data = await upstream.json();
+    const reply = data?.candidates?.[0]?.content?.parts?.[0]?.text || "";
+    const clean = reply.replace(/```json|```/g, "").trim();
+    return json(200, cleanMoodResult(JSON.parse(clean)));
+  } catch {
+    return json(502, { error: "The mood AI gave an answer we could not read." });
+  }
+}
