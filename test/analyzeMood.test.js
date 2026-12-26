@@ -92,3 +92,10 @@ test("dev middleware serves the endpoint through a real HTTP server", async () =
     server.close();
   }
 });
+
+test("build stops if a Gemini key has the public VITE_ prefix", async () => {
+  const { assertNoExposedSecrets, findExposedSecrets } = await import("../server/envGuard.js");
+  assert.deepEqual(findExposedSecrets({ VITE_GEMINI_API_KEY: "x", GEMINI_API_KEY: "y", VITE_GIPHY_API_KEY: "z" }), ["VITE_GEMINI_API_KEY"]);
+  assert.throws(() => assertNoExposedSecrets({ VITE_GEMINI_API_KEY: "x" }), /GEMINI_API_KEY \(no VITE_ prefix\)/);
+  assert.doesNotThrow(() => assertNoExposedSecrets({ GEMINI_API_KEY: "y", VITE_GIPHY_API_KEY: "z" }));
+});
