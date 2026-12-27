@@ -48,12 +48,13 @@ export default function CompareSection({ moodData, photo, onAdd, onError }) {
   };
 
   return (
-    <section className="compare band band-lime" aria-labelledby="compare-title">
+    <section className="compare band band-sky" aria-labelledby="compare-title">
       <div className="compare-head">
-        <h2 id="compare-title">
-          You <span className="vs">vs</span> the meme
+        <h2 id="compare-title" className="collage-title">
+          You <span className="vs">vs</span> meme
         </h2>
         <p className="hand">which meme has your face right now?</p>
+        <Doodle kind="zigzag" className="compare-zig" delay={0.3} />
       </div>
 
       <div className="compare-stage">
@@ -77,7 +78,7 @@ export default function CompareSection({ moodData, photo, onAdd, onError }) {
               <span>match</span>
             </motion.div>
           </AnimatePresence>
-          <Doodle kind="arrow" className="compare-arrow" delay={0.4} />
+          <Doodle kind="circle" className="badge-scribble" delay={0.5} />
         </div>
 
         <AnimatePresence mode="wait">
@@ -94,9 +95,7 @@ export default function CompareSection({ moodData, photo, onAdd, onError }) {
               {current.item ? (
                 <img src={current.item.preview || current.item.src} alt={meme.name} />
               ) : current.failed ? (
-                <span className="meme-missing">
-                  {GIPHY_KEY ? "GIPHY has nothing for this one right now" : "Add a GIPHY key to load this meme"}
-                </span>
+                <span className="meme-missing">{GIPHY_KEY ? "GIPHY has nothing for this one right now" : "Add a GIPHY key to load this meme"}</span>
               ) : (
                 <span className="tray-skeleton meme-skeleton" aria-hidden="true" />
               )}

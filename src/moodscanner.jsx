@@ -5,9 +5,6 @@ import {
   animate,
   motion,
   useMotionValue,
-  useReducedMotion,
-  useSpring,
-  useAnimate,
   useTransform,
 } from "motion/react";
 import "./design/tokens.css";
@@ -15,16 +12,14 @@ import "./moodscanner.css";
 import { ease, spring } from "./design/motion";
 import StickerStage from "./StickerStage";
 import StickerTray from "./StickerTray";
-import MemeMatch from "./MemeMatch";
-import Mascot from "./Mascot";
-import MemeMarquee from "./MemeMarquee";
+import MatchList from "./MatchList";
 import CompareSection from "./CompareSection";
 import Doodle from "./Doodle";
-import { captionSticker, emojiSticker, VIBE_CAPTIONS, LABEL_COLORS } from "./stickers";
+import { captionSticker, emojiSticker, VIBE_CAPTIONS } from "./stickers";
+import { MEMES, matchMemes } from "./memes";
 import { composeImage, saveFile } from "./exportImage";
 
 const OUT_W = 1280;
-const OUT_H = 960;
 
 // Where new stickers land, in turn: the corners and edges, away from the
 // middle of the photo where a face usually is.
@@ -37,9 +32,6 @@ const SLOTS = [
   { x: 0.5, y: 0.9 },
 ];
 const DEFAULT_WIDTH = { caption: 0.42, emoji: 0.17, giphy: 0.26 };
-
-// Two stickers stuck on the corners of the print before a photo is taken.
-const DECO = [captionSticker("No thoughts, head empty"), captionSticker("Main character", { style: "label", bg: LABEL_COLORS[1] })];
 
 let nextId = 1;
 const place = (sticker, slot, extra = {}) => ({
@@ -126,6 +118,46 @@ function ScanOverlay() {
   );
 }
 
+// A round sticker with text running around its edge, slowly turning.
+function SpinBadge() {
+  const text = "read your vibe * find your meme * ";
+  return (
+    <motion.svg
+      className="spin-badge"
+      viewBox="0 0 200 200"
+      aria-hidden="true"
+      animate={{ rotate: 360 }}
+      transition={{ duration: 18, repeat: Infinity, ease: "linear" }}
+    >
+      <defs>
+        <path id="badge-ring" d="M100 100m-74 0a74 74 0 1 1 148 0a74 74 0 1 1 -148 0" />
+      </defs>
+      <circle cx="100" cy="100" r="96" />
+      <text>
+        <textPath href="#badge-ring" startOffset="0">
+          {text.repeat(2).toUpperCase()}
+        </textPath>
+      </text>
+      <path className="spin-badge-x" d="M70 70l60 60M130 70l-60 60" />
+    </motion.svg>
+  );
+}
+
+const MOOD_SWATCHES = [
+  ["happy", "#FFD27A"],
+  ["sad", "#9EC3EA"],
+  ["angry", "#FF5A1F"],
+  ["surprised", "#D6EE6A"],
+  ["neutral", "#E6E1D8"],
+  ["fearful", "#C9B6F2"],
+  ["disgusted", "#9ED9B0"],
+];
+
+const card = (i) => ({
+  initial: { opacity: 0, y: 26, scale: 0.97 },
+  animate: { opacity: 1, y: 0, scale: 1, transition: { ...spring.soft, delay: 0.1 + i * 0.07 } },
+});
+
 export default function MoodScanner() {
   return (
     <MotionConfig reducedMotion="user">
@@ -138,6 +170,7 @@ function MoodScannerApp() {
   const videoRef = useRef(null);
   const streamRef = useRef(null);
   const slotRef = useRef(0);
+  const fileRef = useRef(null);
 
   const [phase, setPhase] = useState("off"); // off | live | scanning | edit
   const [photo, setPhoto] = useState(null);
@@ -149,23 +182,6 @@ function MoodScannerApp() {
   const [saving, setSaving] = useState(false);
   const [shareable] = useState(canShareFiles);
   const [flash, setFlash] = useState(0);
-  const reduce = useReducedMotion();
-  const [photoScope, animatePhoto] = useAnimate();
-
-  // The print follows the pointer a little, like a card held in the hand.
-  // It stops once there is a photo to edit, so sticker dragging stays exact.
-  const tiltX = useSpring(0, spring.soft);
-  const tiltY = useSpring(0, spring.soft);
-  const tilt = (e) => {
-    if (reduce || phase === "edit") return;
-    const r = e.currentTarget.getBoundingClientRect();
-    tiltY.set(((e.clientX - r.left) / r.width - 0.5) * 12);
-    tiltX.set(-((e.clientY - r.top) / r.height - 0.5) * 12);
-  };
-  const untilt = () => {
-    tiltX.set(0);
-    tiltY.set(0);
-  };
 
   const stopStream = () => {
     streamRef.current?.getTracks().forEach((t) => t.stop());
@@ -191,61 +207,34 @@ function MoodScannerApp() {
       }
       setPhase("live");
     } catch {
-      setError("The camera is blocked. Allow camera access for this site in your browser settings, then try again.");
+      setError("The camera is blocked. Allow camera access for this site in your browser settings, or upload a photo instead.");
     }
+  };
+
+  const reset = () => {
+    setPhoto(null);
+    setMoodData(null);
+    setStickers([]);
+    setSelectedId(null);
+    setNotice(null);
   };
 
   const turnOff = () => {
     stopStream();
+    reset();
     setPhase("off");
-    setPhoto(null);
-    setMoodData(null);
-    setStickers([]);
-    setSelectedId(null);
   };
 
   const retake = () => {
-    setPhoto(null);
-    setMoodData(null);
-    setStickers([]);
-    setSelectedId(null);
-    setNotice(null);
+    reset();
     if (streamRef.current) setPhase("live");
-    else startCamera();
+    else setPhase("off");
   };
 
-  const takePhoto = useCallback(async () => {
-    const video = videoRef.current;
-    if (!video || !video.videoWidth) return;
-    setError(null);
-    setNotice(null);
-
-    // Crop the centre to 4:3 and mirror it, so the photo matches the preview.
-    const vw = video.videoWidth;
-    const vh = video.videoHeight;
-    let sx = 0, sy = 0, sw = vw, sh = vh;
-    if (vw / vh > 4 / 3) {
-      sw = vh * (4 / 3);
-      sx = (vw - sw) / 2;
-    } else {
-      sh = vw * (3 / 4);
-      sy = (vh - sh) / 2;
-    }
-    const canvas = document.createElement("canvas");
-    canvas.width = Math.min(OUT_W, Math.round(sw));
-    canvas.height = Math.round(canvas.width * 0.75);
-    const ctx = canvas.getContext("2d");
-    ctx.translate(canvas.width, 0);
-    ctx.scale(-1, 1);
-    ctx.drawImage(video, sx, sy, sw, sh, 0, 0, canvas.width, canvas.height);
-    const dataURL = canvas.toDataURL("image/jpeg", 0.85);
-    setFlash((n) => n + 1);
-    if (photoScope.current && !reduce) animatePhoto(photoScope.current, { scale: [1, 0.98, 1] }, { duration: 0.3 });
-    tiltX.set(0);
-    tiltY.set(0);
+  // Send the photo to the server function and set up the editor.
+  const analyze = useCallback(async (dataURL) => {
     setPhoto(dataURL);
     setPhase("scanning");
-
     try {
       // The Gemini call runs on the server (api/analyze-mood.js), so the API key
       // never reaches the browser.
@@ -261,25 +250,76 @@ function MoodScannerApp() {
       // Start the photo off with the AI's caption along the bottom and the
       // mood emoji in a corner. Both can be moved or removed.
       const caption = VIBE_CAPTIONS[result.recommendedMeme] || result.moodLabel;
-      slotRef.current = 0;
-      const first = [
+      setStickers([
         place(captionSticker(caption), { x: 0.5, y: 0.87 }, { w: 0.56 }),
         place(emojiSticker(result.emoji), SLOTS[1], { rot: 8 }),
-      ];
+      ]);
       slotRef.current = 2;
-      setStickers(first);
       setSelectedId(null);
       setPhase("edit");
     } catch (e) {
       setPhoto(null);
-      setPhase("live");
+      setPhase(streamRef.current ? "live" : "off");
       setError(
         e.message && e.message !== "Mood analysis failed"
-          ? `${e.message} Take the photo again.`
-          : "The mood reading didn't work. Check your connection and take the photo again.",
+          ? `${e.message} Try the photo again.`
+          : "The mood reading didn't work. Check your connection and try the photo again.",
       );
     }
-  }, [animatePhoto, photoScope, reduce, tiltX, tiltY]);
+  }, []);
+
+  // Crop to 4:3 from the middle, optionally mirrored, and return a JPEG.
+  const toPhoto = (source, sw0, sh0, mirror) => {
+    let sx = 0, sy = 0, sw = sw0, sh = sh0;
+    if (sw0 / sh0 > 4 / 3) {
+      sw = sh0 * (4 / 3);
+      sx = (sw0 - sw) / 2;
+    } else {
+      sh = sw0 * (3 / 4);
+      sy = (sh0 - sh) / 2;
+    }
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.min(OUT_W, Math.round(sw));
+    canvas.height = Math.round(canvas.width * 0.75);
+    const ctx = canvas.getContext("2d");
+    if (mirror) {
+      ctx.translate(canvas.width, 0);
+      ctx.scale(-1, 1);
+    }
+    ctx.drawImage(source, sx, sy, sw, sh, 0, 0, canvas.width, canvas.height);
+    return canvas.toDataURL("image/jpeg", 0.85);
+  };
+
+  const takePhoto = () => {
+    const video = videoRef.current;
+    if (!video || !video.videoWidth) return;
+    setError(null);
+    setFlash((n) => n + 1);
+    // Mirrored, so the photo matches the preview you posed in.
+    analyze(toPhoto(video, video.videoWidth, video.videoHeight, true));
+  };
+
+  const uploadPhoto = (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    if (!file.type.startsWith("image/")) {
+      setError("That file isn't a picture. Choose a JPG or PNG photo.");
+      return;
+    }
+    setError(null);
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      URL.revokeObjectURL(url);
+      analyze(toPhoto(img, img.naturalWidth, img.naturalHeight, false));
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(url);
+      setError("That picture couldn't be opened. Try another photo.");
+    };
+    img.src = url;
+  };
 
   const addSticker = (sticker) => {
     const slot = SLOTS[slotRef.current % SLOTS.length];
@@ -287,6 +327,7 @@ function MoodScannerApp() {
     const placed = place(sticker, slot, { rot: (slotRef.current % 3) * 6 - 6 });
     setStickers((list) => [...list, placed]);
     setSelectedId(placed.id);
+    document.getElementById("scan")?.scrollIntoView({ block: "start" });
   };
 
   const changeSticker = (id, patch) =>
@@ -303,7 +344,7 @@ function MoodScannerApp() {
     try {
       const { blob, skipped } = await composeImage({ photo, stickers, moodData });
       if (!blob) {
-        setError("A trending sticker on this photo can't be saved into the picture. Remove it and try again.");
+        setError("A meme sticker on this photo can't be saved into the picture. Remove it and try again.");
         return null;
       }
       if (skipped.length) setNotice(`Saved without ${skipped.length} sticker(s) that didn't load: ${skipped.join(", ")}.`);
@@ -315,8 +356,7 @@ function MoodScannerApp() {
 
   const download = async () => {
     const file = await buildFile();
-    if (!file) return;
-    saveFile(file, file.name);
+    if (file) saveFile(file, file.name);
   };
 
   const share = async () => {
@@ -329,285 +369,186 @@ function MoodScannerApp() {
     }
   };
 
-  const captionLine = {
-    off: "Your mood shows up here",
-    live: "Look at the camera, then take the photo",
-    scanning: "Reading your expression…",
-  }[phase];
+  const best = moodData ? matchMemes(moodData, 1)[0] : null;
+  const edit = phase === "edit" && moodData;
 
   return (
-    <div className="app">
-      <div className="aurora" aria-hidden="true">
-        <span />
-        <span />
-        <span />
-      </div>
-      <motion.div
-        className="lattice"
-        aria-hidden="true"
-        initial={{ opacity: 0 }}
-        animate={{ opacity: 1 }}
-        transition={{ duration: 1.2 }}
-      />
-      <motion.header
-        className="topbar"
-        initial={{ opacity: 0, y: -12 }}
-        animate={{ opacity: 1, y: 0 }}
-        transition={{ ...spring.soft, delay: 0.1 }}
-      >
-        <div className="brand">
-          Mood Scanner<span className="brand-star">*</span>
-        </div>
-        {phase === "edit" && (
-          <nav className="topnav" aria-label="Sections">
-            <a href="#booth">Photo</a>
-            <a href="#compare">Compare</a>
-            <a href="#save">Save</a>
-          </nav>
-        )}
-        <AnimatePresence>
-          {phase !== "off" && (
-            <motion.div
-              className="topbar-live"
-              initial={{ opacity: 0, x: 12 }}
-              animate={{ opacity: 1, x: 0 }}
-              exit={{ opacity: 0, x: 12 }}
-              transition={spring.snappy}
-            >
-              <span className="live-dot" aria-hidden="true" />
-              <span>Camera on</span>
-              <button type="button" className="btn btn-ghost btn-small" onClick={turnOff}>
-                Turn off
-              </button>
-            </motion.div>
-          )}
-        </AnimatePresence>
+    <div className="site">
+      <p className="side-text" aria-hidden="true">
+        Mood Scanner © 2026 &nbsp; read your vibe, find your meme
+      </p>
+
+      <motion.header className="nav" initial={{ opacity: 0, y: -10 }} animate={{ opacity: 1, y: 0 }} transition={spring.soft}>
+        <a className="nav-brand" href="#scan">
+          Mood Scanner<sup>®</sup>
+        </a>
+        <nav aria-label="Sections">
+          <a href="#scan">Scan</a>
+          {edit && <a href="#compare">You vs meme</a>}
+          {edit && <a href="#matches">Matches</a>}
+          {edit && <a href="#stickers">Stickers</a>}
+          <a href="#save">Save</a>
+        </nav>
+        <span className="nav-count">Memes ({MEMES.length})</span>
       </motion.header>
 
-      <section className="hero" aria-label="Mood Scanner">
-        <motion.h1
-          className="hero-title"
-          initial={{ opacity: 0, y: 30 }}
-          animate={{ opacity: 1, y: 0 }}
-          transition={{ ...spring.soft, delay: 0.15 }}
-        >
-          <span>Read your mood.</span>
-          <span className="hero-line-2">
-            Find your <span className="circled">meme<Doodle kind="circle" className="hero-circle" delay={0.8} /></span>
-          </span>
-        </motion.h1>
-        <motion.p
-          className="hero-note hand"
-          initial={{ opacity: 0, rotate: -6 }}
-          animate={{ opacity: 1, rotate: -4 }}
-          transition={{ delay: 1.2 }}
-        >
-          snap a pic, see which meme you are, then stick it on
-          <Doodle kind="arrow" className="hero-arrow" delay={1.4} />
-        </motion.p>
-      </section>
-
-      <MemeMarquee />
-
-      <main className="workspace" id="booth">
-        <section className="booth" aria-label="Photo" onPointerMove={tilt} onPointerLeave={untilt}>
-          <motion.div
-            className="print"
-            style={{ rotateX: tiltX, rotateY: tiltY }}
-            initial={{ opacity: 0, y: 48, rotate: -2.5, scale: 0.96 }}
-            animate={{ opacity: 1, y: 0, rotate: 0, scale: 1 }}
-            transition={{ ...spring.soft, delay: 0.2 }}
-          >
-            <AnimatePresence>
-              {(phase === "off" || phase === "live") &&
-                DECO.map((d, i) => (
-                  <motion.img
-                    key={d.label}
-                    src={d.src}
-                    alt=""
-                    className={`print-deco print-deco-${i + 1}`}
-                    initial={{ opacity: 0, scale: 0.3, rotate: i ? -30 : 30 }}
-                    animate={{ opacity: 1, scale: 1, rotate: i ? -8 : 9 }}
-                    exit={{ opacity: 0, scale: 0.4, transition: { duration: 0.2 } }}
-                    transition={{ ...spring.pop, delay: 0.9 + i * 0.15 }}
-                  />
-                ))}
-            </AnimatePresence>
-            <motion.span
-              key={`sheen-${phase === "edit" ? "edit" : "start"}`}
-              className="sheen"
-              aria-hidden="true"
-              initial={{ x: "-130%" }}
-              animate={{ x: "130%" }}
-              transition={{ duration: 1.4, ease: ease.inOut, delay: phase === "edit" ? 0.5 : 0.9 }}
-            />
-            <div className="print-photo" ref={photoScope}>
-              <AnimatePresence initial={false}>
-                {phase === "off" && (
-                  <motion.div key="off" className="photo-layer photo-empty" {...layer}>
-                    <motion.h2
-                      initial={{ opacity: 0, y: 18 }}
-                      animate={{ opacity: 1, y: 0 }}
-                      transition={{ ...spring.soft, delay: 0.45 }}
-                    >
-                      Take a photo to start
-                    </motion.h2>
-                    <motion.p
-                      initial={{ opacity: 0, y: 12 }}
-                      animate={{ opacity: 1, y: 0 }}
-                      transition={{ ...spring.soft, delay: 0.6 }}
-                    >
-                      AI reads your expression, then you dress up the photo with captions and reaction stickers.
-                    </motion.p>
-                    <motion.button
-                      type="button"
-                      className="btn btn-primary"
-                      onClick={startCamera}
-                      initial={{ opacity: 0, y: 10 }}
-                      animate={{ opacity: 1, y: 0 }}
-                      transition={{ ...spring.soft, delay: 0.75 }}
-                      whileTap={{ scale: 0.97 }}
-                    >
-                      Turn on camera
-                    </motion.button>
-                  </motion.div>
-                )}
-
-                {phase === "live" && (
-                  <motion.div key="live" className="photo-layer" {...layer}>
-                    <video ref={videoRef} className="live-video" muted playsInline />
-                    <motion.div
-                      className="face-guide"
-                      aria-hidden="true"
-                      animate={{ scale: [1, 1.03, 1], opacity: [0.55, 0.9, 0.55] }}
-                      transition={{ duration: 2.4, repeat: Infinity, ease: "easeInOut" }}
-                    />
-                  </motion.div>
-                )}
-
-                {phase === "scanning" && photo && (
-                  <motion.div key="scan" className="photo-layer" {...layer}>
-                    <img className="stage-photo" src={photo} alt="Your photo" />
-                    <ScanOverlay />
-                  </motion.div>
-                )}
-
-                {phase === "edit" && photo && (
-                  <motion.div key="edit" className="photo-layer" {...layer}>
-                    <StickerStage
-                      photo={photo}
-                      stickers={stickers}
-                      selectedId={selectedId}
-                      onSelect={setSelectedId}
-                      onChange={changeSticker}
-                      onRemove={removeSticker}
-                    />
-                  </motion.div>
-                )}
-              </AnimatePresence>
-
-              <AnimatePresence>
-                {flash > 0 && (
-                  <motion.div
-                    key={`flash-${flash}`}
-                    className="flash"
-                    aria-hidden="true"
-                    initial={{ opacity: 0.95 }}
-                    animate={{ opacity: 0 }}
-                    transition={{ duration: 0.45, ease: ease.out }}
-                  />
-                )}
-              </AnimatePresence>
+      {/* The scanner: a black frame of cards */}
+      <section className="frame" id="scan" aria-label="Scanner">
+        <motion.div className="card card-head" {...card(0)}>
+          <div>
+            <p className="eyebrow-line">AI mood reading and meme matching</p>
+            <h1 className="brand-big">
+              Mood Scanner<span className="reg">®</span>
+            </h1>
+          </div>
+          <div className="head-pills">
+            <span className={`pill${phase === "live" ? " pill-live" : ""}`}>
+              {phase === "off" ? "Camera off" : phase === "live" ? "Camera on" : phase === "scanning" ? "Reading" : "Photo ready"}
+              <i aria-hidden="true" />
+            </span>
+            <span className="pill pill-count">
+              Memes <b>{MEMES.length}</b>
+            </span>
+          </div>
+          <div className="swatches-strip" aria-label="Mood colours">
+            <div className="swatch-row">
+              {MOOD_SWATCHES.map(([m, c]) => (
+                <span
+                  key={m}
+                  title={m}
+                  style={{ background: c }}
+                  className={moodData?.mood === m ? "is-mood" : ""}
+                />
+              ))}
             </div>
+            <span className="swatch-label">
+              Mood<b>match</b>
+            </span>
+          </div>
+        </motion.div>
 
-            <div className="print-caption" aria-live="polite">
-              <AnimatePresence mode="wait" initial={false}>
-                {phase === "edit" && moodData ? (
-                  <motion.div key="mood" className="caption-inner" exit={{ opacity: 0 }}>
-                    <span className="caption-mood">
-                      <motion.span
-                        className="caption-emoji"
-                        initial={{ scale: 0, rotate: -30 }}
-                        animate={{ scale: 1, rotate: 0 }}
-                        transition={spring.pop}
-                      >
-                        {moodData.emoji}
-                      </motion.span>{" "}
-                      <Words text={moodData.moodLabel} delay={0.15} />
-                    </span>
-                    <motion.span
-                      className="caption-meta"
-                      initial={{ opacity: 0 }}
-                      animate={{ opacity: 1 }}
-                      transition={{ delay: 0.5 }}
-                    >
-                      Feeling {moodData.mood}, <CountUp to={moodData.intensity} /> out of 10
-                    </motion.span>
-                  </motion.div>
-                ) : (
-                  <motion.span
-                    key={phase}
-                    className="caption-placeholder"
-                    initial={{ opacity: 0, y: 6 }}
-                    animate={{ opacity: 1, y: 0 }}
-                    exit={{ opacity: 0, y: -6 }}
-                    transition={{ duration: 0.25 }}
-                  >
-                    {captionLine}
-                  </motion.span>
-                )}
-              </AnimatePresence>
-            </div>
-          </motion.div>
+        <motion.div className="card card-steps" {...card(1)}>
+          <h2>
+            Snap
+            <br />
+            Read
+            <br />
+            Match <span className="arrow-ne">↗</span>
+          </h2>
+          <ol>
+            <li>
+              <span>01</span> Take a photo or upload one
+            </li>
+            <li>
+              <span>02</span> Gemini reads your expression
+            </li>
+            <li>
+              <span>03</span> See which meme you are
+            </li>
+            <li>
+              <span>04</span> Stick memes on and save
+            </li>
+          </ol>
+        </motion.div>
 
-          <div className="booth-actions">
-            <AnimatePresence mode="popLayout" initial={false}>
-              {phase === "live" && (
-                <motion.button
-                  key="shutter"
-                  type="button"
-                  className="btn btn-primary btn-shutter"
-                  onClick={takePhoto}
-                  initial={{ opacity: 0, y: 12 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  exit={{ opacity: 0, y: 8 }}
-                  transition={spring.snappy}
-                  whileTap={{ scale: 0.95 }}
-                >
-                  <span className="shutter-ring" aria-hidden="true" />
-                  Take photo
-                </motion.button>
-              )}
-              {phase === "edit" && (
-                <motion.div
-                  key="retake"
-                  className="booth-edit-actions"
-                  initial={{ opacity: 0, y: 12 }}
-                  animate={{ opacity: 1, y: 0 }}
-                  exit={{ opacity: 0 }}
-                  transition={{ ...spring.snappy, delay: 0.35 }}
-                >
-                  <button type="button" className="btn btn-ghost" onClick={retake}>
-                    Retake
-                  </button>
-                  <a className="link" href="#save">
-                    Done? Download at the end
-                  </a>
+        <motion.div className="card card-main" {...card(2)}>
+          <div className="main-top">
+            <h2 className="main-word">{edit ? "Got it" : phase === "scanning" ? "Reading" : "Scan"}</h2>
+            <p>{edit ? "Drag the stickers, then scroll for your meme match" : "Read your mood. Find your meme."}</p>
+          </div>
+
+          <div className="viewport">
+            <AnimatePresence initial={false}>
+              {phase === "off" && (
+                <motion.div key="off" className="photo-layer viewport-empty" {...layer}>
+                  <Doodle kind="flower" className="empty-flower" delay={0.6} />
+                  <p className="hand">your face goes here</p>
                 </motion.div>
+              )}
+              {phase === "live" && (
+                <motion.div key="live" className="photo-layer" {...layer}>
+                  <video ref={videoRef} className="live-video" muted playsInline />
+                  <motion.div
+                    className="face-guide"
+                    aria-hidden="true"
+                    animate={{ scale: [1, 1.03, 1], opacity: [0.6, 1, 0.6] }}
+                    transition={{ duration: 2.4, repeat: Infinity, ease: "easeInOut" }}
+                  />
+                </motion.div>
+              )}
+              {phase === "scanning" && photo && (
+                <motion.div key="scan" className="photo-layer" {...layer}>
+                  <img className="stage-photo" src={photo} alt="Your photo" />
+                  <ScanOverlay />
+                </motion.div>
+              )}
+              {phase === "edit" && photo && (
+                <motion.div key="edit" className="photo-layer" {...layer}>
+                  <StickerStage
+                    photo={photo}
+                    stickers={stickers}
+                    selectedId={selectedId}
+                    onSelect={setSelectedId}
+                    onChange={changeSticker}
+                    onRemove={removeSticker}
+                  />
+                </motion.div>
+              )}
+            </AnimatePresence>
+            <AnimatePresence>
+              {flash > 0 && (
+                <motion.div
+                  key={`flash-${flash}`}
+                  className="flash"
+                  aria-hidden="true"
+                  initial={{ opacity: 0.95 }}
+                  animate={{ opacity: 0 }}
+                  transition={{ duration: 0.45, ease: ease.out }}
+                />
               )}
             </AnimatePresence>
           </div>
 
+          <div className="controls">
+            {phase === "off" && (
+              <button type="button" className="btn btn-dark" onClick={startCamera}>
+                Turn on camera
+              </button>
+            )}
+            {phase === "live" && (
+              <motion.button type="button" className="btn btn-shutter" onClick={takePhoto} whileTap={{ scale: 0.94 }}>
+                <span className="shutter-dot" aria-hidden="true" /> Take photo
+              </motion.button>
+            )}
+            {(phase === "off" || phase === "live") && (
+              <>
+                <button type="button" className="btn btn-light" onClick={() => fileRef.current?.click()}>
+                  Upload a photo
+                </button>
+                <input ref={fileRef} type="file" accept="image/*" className="visually-hidden" tabIndex={-1} onChange={uploadPhoto} />
+              </>
+            )}
+            {phase === "live" && (
+              <button type="button" className="btn btn-light" onClick={turnOff}>
+                Camera off
+              </button>
+            )}
+            {phase === "scanning" && <span className="hand scanning-note">reading your expression…</span>}
+            {edit && (
+              <>
+                <a className="btn btn-dark" href="#compare">
+                  See you vs meme
+                </a>
+                <button type="button" className="btn btn-light" onClick={retake}>
+                  Retake
+                </button>
+              </>
+            )}
+          </div>
+
           <AnimatePresence>
             {error && (
-              <motion.div
-                key="error"
-                className="message message-error"
-                role="alert"
-                initial={{ opacity: 0, y: -6 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0 }}
-              >
+              <motion.div key="error" className="message message-error" role="alert" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
                 <span>{error}</span>
                 <button type="button" className="link" onClick={() => setError(null)}>
                   Dismiss
@@ -615,14 +556,7 @@ function MoodScannerApp() {
               </motion.div>
             )}
             {notice && (
-              <motion.div
-                key="notice"
-                className="message"
-                role="status"
-                initial={{ opacity: 0, y: -6 }}
-                animate={{ opacity: 1, y: 0 }}
-                exit={{ opacity: 0 }}
-              >
+              <motion.div key="notice" className="message" role="status" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
                 <span>{notice}</span>
                 <button type="button" className="link" onClick={() => setNotice(null)}>
                   Dismiss
@@ -630,128 +564,106 @@ function MoodScannerApp() {
               </motion.div>
             )}
           </AnimatePresence>
-        </section>
+        </motion.div>
 
-        <aside className="panel">
-          <Mascot
-            pose={phase === "edit" ? moodData?.mood : phase === "off" ? "idle" : phase}
-            line={
-              phase === "edit" && moodData
-                ? `Very “${moodData.moodLabel}”. Scroll down for you vs the meme.`
-                : undefined
-            }
-          />
-          <AnimatePresence mode="wait">
-            {phase === "edit" && moodData ? (
-              <motion.div
-                key="edit-panel"
-                className="panel-inner"
-                initial={{ opacity: 0, x: 24 }}
-                animate={{ opacity: 1, x: 0 }}
-                exit={{ opacity: 0, x: 12 }}
-                transition={{ ...spring.soft, delay: 0.2 }}
-              >
-                <div className="reading">
-                  <p className="reading-text">{moodData.description}</p>
-                  <div
-                    className="meter"
-                    role="meter"
-                    aria-valuemin={1}
-                    aria-valuemax={10}
-                    aria-valuenow={moodData.intensity}
-                    aria-label="Mood intensity"
-                  >
-                    {Array.from({ length: 10 }, (_, i) => (
-                      <span key={i}>
-                        {i < moodData.intensity && (
-                          <motion.i
-                            initial={{ scaleY: 0 }}
-                            animate={{ scaleY: 1 }}
-                            transition={{ ...spring.pop, delay: 0.45 + i * 0.05 }}
-                          />
-                        )}
-                      </span>
-                    ))}
-                  </div>
-                  {moodData.memeReason && <p className="reading-why">{moodData.memeReason}</p>}
-                </div>
-                <StickerTray moodData={moodData} onAdd={addSticker} />
-                <p className="hint">
-                  Drag a sticker to move it. Drag its gold dot to resize or turn it. Keep stickers off your face so it
-                  still shows.
-                </p>
-              </motion.div>
-            ) : (
-              <motion.ol
-                key="steps"
-                className="steps"
-                initial="hidden"
-                animate="show"
-                exit={{ opacity: 0 }}
-                variants={{ show: { transition: { staggerChildren: 0.08, delayChildren: 0.5 } } }}
-              >
-                {[
-                  ["Take a photo", "Face the camera in good light."],
-                  ["Get your mood", "Google Gemini reads your expression and suggests a caption."],
-                  ["Add stickers", "Captions, emoji and reaction stickers from GIPHY go right on the photo."],
-                  ["Save it", "Download the picture or share it."],
-                ].map(([title, text]) => (
-                  <motion.li
-                    key={title}
-                    variants={{ hidden: { opacity: 0, x: 16 }, show: { opacity: 1, x: 0, transition: spring.soft } }}
-                  >
-                    <strong>{title}</strong>
-                    <span>{text}</span>
-                  </motion.li>
+        <motion.div className="card card-mood" {...card(3)} aria-live="polite">
+          {edit ? (
+            <>
+              <span className="mood-emoji">{moodData.emoji}</span>
+              <h3>
+                <Words text={moodData.moodLabel} />
+              </h3>
+              <p>{moodData.description}</p>
+              <div className="meter" role="meter" aria-valuemin={1} aria-valuemax={10} aria-valuenow={moodData.intensity} aria-label="Mood intensity">
+                {Array.from({ length: 10 }, (_, i) => (
+                  <span key={i}>
+                    {i < moodData.intensity && (
+                      <motion.i initial={{ scaleY: 0 }} animate={{ scaleY: 1 }} transition={{ ...spring.pop, delay: 0.3 + i * 0.05 }} />
+                    )}
+                  </span>
                 ))}
-              </motion.ol>
-            )}
-          </AnimatePresence>
-        </aside>
-      </main>
+              </div>
+              <p className="mood-meta">
+                Feeling {moodData.mood}, <CountUp to={moodData.intensity} /> out of 10
+              </p>
+            </>
+          ) : (
+            <>
+              <span className="mood-emoji mood-emoji-empty">?</span>
+              <h3>Your mood</h3>
+              <p>Shows up here after the photo.</p>
+            </>
+          )}
+        </motion.div>
+
+        <motion.a className="card card-orange" href={edit ? "#compare" : "#scan"} {...card(4)}>
+          <span className="card-tag">Top match</span>
+          <strong>{best ? best.name : "Which meme are you?"}</strong>
+          {best && <span className="card-pct">{Math.round(best.score * 100)}%</span>}
+          <span className="arrow-big" aria-hidden="true">
+            ↗
+          </span>
+        </motion.a>
+
+        <motion.div className="card card-badge" {...card(5)}>
+          <SpinBadge />
+        </motion.div>
+      </section>
 
       <AnimatePresence>
-        {phase === "edit" && moodData && (
-          <motion.div
-            key="memes"
-            initial={{ opacity: 0, y: 30 }}
-            animate={{ opacity: 1, y: 0 }}
-            exit={{ opacity: 0, y: 20 }}
-            transition={{ ...spring.soft, delay: 0.3 }}
-          >
+        {edit && (
+          <motion.div key="after" initial={{ opacity: 0, y: 30 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={{ ...spring.soft, delay: 0.2 }}>
             <div id="compare">
               <CompareSection moodData={moodData} photo={photo} onAdd={addSticker} onError={setError} />
             </div>
-            <MemeMatch moodData={moodData} onAdd={addSticker} />
-            <section className="save band band-sky" id="save" aria-labelledby="save-title">
-              <div>
-                <h2 id="save-title">Save your meme</h2>
-                <p className="hand">your photo, your stickers, your mood. all yours.</p>
-              </div>
-              <div className="save-actions">
-                <button type="button" className="btn btn-primary btn-big" onClick={download} disabled={saving}>
-                  {saving ? "Saving…" : "Download picture"}
-                </button>
-                {shareable && (
-                  <button type="button" className="btn btn-ghost" onClick={share} disabled={saving}>
-                    Share
-                  </button>
-                )}
-                <button type="button" className="btn btn-ghost" onClick={retake}>
-                  Take another
-                </button>
-              </div>
-              <p className="save-note">
-                The picture saves as a PNG with every sticker where you put it. The side-by-side with your closest meme
-                downloads from the compare section above.
-              </p>
+            <div id="matches">
+              <MatchList moodData={moodData} onAdd={addSticker} />
+            </div>
+            <section className="band band-paper" id="stickers" aria-labelledby="stickers-title">
+              <h2 id="stickers-title" className="collage-title">
+                <span className="circled">
+                  Stickers
+                  <Doodle kind="circle" className="title-circle" />
+                </span>
+              </h2>
+              <p className="hand band-note">tap one and it lands on your photo up top</p>
+              <StickerTray moodData={moodData} onAdd={addSticker} />
             </section>
           </motion.div>
         )}
       </AnimatePresence>
 
-      <footer className="footer">
-        Your photo goes to Google Gemini for the mood reading. This site doesn't keep it.
+      <footer className="band band-blue save" id="save">
+        <div className="save-main">
+          <h2 className="collage-title">
+            Save it<span className="star">*</span>
+          </h2>
+          <p className="hand">your photo, your stickers, your meme</p>
+        </div>
+        <div className="save-actions">
+          <button type="button" className="btn btn-dark btn-big" onClick={download} disabled={!edit || saving}>
+            {saving ? "Saving…" : "Download picture"}
+          </button>
+          {shareable && edit && (
+            <button type="button" className="btn btn-light" onClick={share} disabled={saving}>
+              Share
+            </button>
+          )}
+          {edit && (
+            <button type="button" className="btn btn-light" onClick={retake}>
+              Take another
+            </button>
+          )}
+        </div>
+        <p className="save-note">
+          {edit
+            ? "Saves a PNG of your photo with every sticker where you put it. The you vs meme picture downloads from that section."
+            : "Take or upload a photo first, then your picture downloads from here."}
+        </p>
+        <div className="foot-links">
+          <span>Your photo goes to Google Gemini for the mood reading. This site doesn't keep it.</span>
+          <span>Memes powered by GIPHY</span>
+        </div>
       </footer>
     </div>
   );

@@ -18,9 +18,10 @@ This is a fun and interactive web app that uses your camera to detect your mood 
   from GIPHY, one tap to put on the photo
 * "You vs the meme": your photo next to the closest meme, with the match
   score and the reasons it matched, downloadable as one picture
-* Collage design: huge condensed headlines, scribbles that draw themselves,
-  torn-paper bands, taped photos, a card grid and an animated stick-figure
-  buddy; the full design system is in [DESIGN.md](DESIGN.md)
+* Take a photo with the camera or upload one
+* Design: a black card frame for the scanner, then collage bands with poster
+  type, scribbles that draw themselves, torn paper and taped photos; the
+  full design system is in [DESIGN.md](DESIGN.md)
 * Drag stickers to move them, drag the yellow dot to resize or turn them
 * Download the finished picture, or share it on phones that support sharing
 

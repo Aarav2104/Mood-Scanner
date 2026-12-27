@@ -69,7 +69,7 @@ export async function composeImage({ photo, stickers, moodData }) {
     ctx.fillText(`Feeling ${moodData.mood}, ${moodData.intensity} out of 10`, SIDE + 10, textY + 44, PHOTO_W - 220);
     ctx.textAlign = "right";
     ctx.font = "400 32px 'Anton', Impact, sans-serif";
-    ctx.fillStyle = "#FF5B1F";
+    ctx.fillStyle = "#FF5A1F";
     ctx.fillText("MOOD SCANNER*", SIDE + PHOTO_W - 8, textY + 44);
   }
 
@@ -105,7 +105,7 @@ export async function composeCompare({ photo, meme, pct, reasons }) {
   } catch {
     /* system fonts */
   }
-  ctx.fillStyle = "#EFEBE3";
+  ctx.fillStyle = "#EEEAE2";
   ctx.fillRect(0, 0, W, H);
 
   const box = (x, img, label, rot, fallback) => {
@@ -164,7 +164,7 @@ export async function composeCompare({ photo, meme, pct, reasons }) {
   ctx.save();
   ctx.translate(W / 2, 470);
   ctx.rotate(-0.08);
-  ctx.fillStyle = "#D8F26A";
+  ctx.fillStyle = "#D6EE6A";
   ctx.strokeStyle = "#000";
   ctx.lineWidth = 8;
   ctx.beginPath();

@@ -3,144 +3,112 @@
 This file is the source of truth for how Mood Scanner looks and moves. It is
 written the way a Figma library is set up: named tokens first, then the
 components built only from those tokens. The tokens live in code in
-`src/design/tokens.css` (colours, type, space, radius, shadow, motion) and
-`src/design/motion.js` (spring and timing presets for Motion). Change a value
-here and in those two files together; components never hard-code a colour or
-a duration.
+`src/design/tokens.css` and `src/design/motion.js`. Change a value here and
+in those files together; components never hard-code a colour or a duration.
 
-## Direction: "Cut and paste"
+## Direction
 
-An editorial collage on paper, mixed with a tidy card grid. Huge condensed
-headlines, a handwritten voice for notes, scribbles that draw themselves in,
-torn-paper bands in pink, sky and lime, photos taped down like instant
-prints, and rounded cards for the tools. Funky in the details, calm in the
-layout: one grid, one type scale, black and paper everywhere else.
+Two references, mixed:
+
+1. **A black card frame** for the scanner itself: one rounded black frame
+   holding white and coloured cards of different sizes, pill buttons, a
+   wide, heavy brand name, a colour swatch strip, a big arrow card and a
+   round turning badge.
+2. **An editorial collage** for everything after the photo: full-width
+   bands of sky blue and pink paper with torn bottom edges, huge condensed
+   poster type, handwritten notes, lime scribbles that draw themselves, and
+   photos taped down like instant prints. A vertical credit line runs down
+   the left edge.
 
 ## Colour
 
 | Token | Hex | Use |
 | --- | --- | --- |
-| `--paper` | `#EFEBE3` | Page ground, with a fine grain |
-| `--card` | `#FFFFFF` | Prints, cards, tray |
-| `--ink` | `#000000` | Text, lines, primary buttons |
+| `--paper` | `#EEEAE2` | Page ground, with grain |
+| `--card` | `#FFFFFF` | Cards, prints, buttons |
+| `--ink` | `#000000` | The frame, text, dark buttons |
 | `--ink-soft` | `#3A3A3A` | Secondary text |
-| `--pink` | `#F7A8C4` | Meme strip band, mood card, a step card |
-| `--sky` | `#A9C8EC` | Save band, empty photo, a step card |
-| `--lime` | `#D8F26A` | Compare band, scribbled circle, highlights, best match |
-| `--orange` | `#FF5B1F` | Match badge, download button, the asterisk, remove |
-| `--tape` | `rgba(238, 228, 200, .82)` | Tape strips on prints |
+| `--butter` | `#FFD27A` | The main scanner card |
+| `--orange` | `#FF5A1F` | Top match card, ® mark, live dot, remove |
+| `--pink` | `#F4A6C0` | "Just matched" band |
+| `--sky` | `#9EC3EA` | "You vs meme" band, save footer |
+| `--lime` | `#D6EE6A` | Scribbles, tab marker, match %, hover |
+| `--lilac` | `#C9B6F2` | Empty mood dot, a mood swatch |
+| `--tape` | `rgba(236, 226, 196, .85)` | Tape on prints |
 
-Text contrast on each fill: ink on paper 17.7:1, ink-soft on paper 9.6:1,
-ink on pink 11.4:1, on sky 12.2:1, on lime 16.8:1, on orange 6.8:1.
+Black text on every fill passes AA: paper 17.5:1, butter 14.8:1, orange
+6.7:1, pink 11.1:1, sky 11.4:1, lime 16.3:1, lilac 11.5:1.
 
 ## Type
 
-- Display: **Anton**, uppercase. Headlines (up to about 150px in the hero),
-  the mood on the print, card titles, tabs, numbers.
-- Hand: **Caveat** 700. Notes, the mood reading, reasons, ribbons. Never for
-  anything you have to act on.
-- Interface: **Archivo** 400 to 800. Buttons, body text, labels.
-- Scale (1.25, from 16px): 13, 15, 16, 20, 25, 31, 39, 61, 96, then fluid
-  hero sizes. Headline line-height 0.9; body 1.55; sentence case outside
-  Anton.
-
-## Paper, tape and torn edges
-
-- `--grain`: an SVG noise tile at 9% black over paper and bands.
-- `--torn`: a jagged SVG edge used as a mask on the bottom of bands and on
-  both edges of the meme strip.
-- Tape: a 30 to 34px strip in `--tape`, turned 3 to 4 degrees, on the top
-  edge of every photo.
+- **Archivo, expanded** (wdth 125, 800 to 900): the brand, the giant word on
+  the scanner card ("Scan", "Reading", "Got it"), card titles.
+- **Anton**, uppercase: collage headlines ("You vs meme", "Matched",
+  "Stickers", "Save it"), up to about 150px.
+- **Caveat** 700: handwritten notes, reasons, captions. Never for anything
+  you have to act on.
+- **Archivo** normal width: body, buttons (uppercase, 800), labels.
+- Scale (1.25 from 16px): 13, 15, 16, 20, 25, 31, 39, 61, then fluid poster
+  sizes.
 
 ## Space, radius, elevation
 
-- Space (4pt grid): 4, 8, 12, 16, 24, 32, 48, 64, 96.
-- Lines: `--line` 2px black.
-- Radius: prints 4px, `--r-sm` 10px (meme cards, tiles), `--r-md` 20px
-  (bento cards, tray), `--r-pill` (buttons, chips).
-- Shadow: `--shadow-card` for cards, `--shadow-photo` for prints. Soft, like
-  paper on a desk.
+- Space (4pt grid): 4, 8, 12, 16, 24, 32, 48, 64, 96. Page gutter is
+  `max(24px, (100% - 1240px) / 2)`.
+- Radius: frame 34px, cards 26px, viewport 18px, tiles 14px, prints 3px,
+  pills.
+- Lines: 1.5px black on pills, chips, inputs and list rows.
+- Elevation: none inside the frame (cards sit flat on black); prints and
+  sticker tiles use a soft paper shadow.
 
 ## Motion
 
-Motion is how the app feels expensive. Every animation answers something the
-person did, except the one page-load sequence.
+1. **Arrive.** The nav slides down, then the frame's cards rise one after
+   another (70ms apart, `spring.soft`). The badge turns once every 18s.
+2. **Camera.** The face guide breathes while the camera is on. Taking a photo
+   flashes the viewport white, then the photo develops in from a blur.
+3. **Scan.** A lime beam sweeps the photo, corner brackets breathe and a dot
+   grid lights up in a wave while Gemini reads the face.
+4. **Reveal.** The mood is written word by word, the meter fills bar by bar,
+   the intensity counts up and the matching mood swatch lifts.
+5. **Stickers.** New stickers pop in with `spring.pop`; picking one up lifts
+   it, letting go settles it.
+6. **Collage.** Scribbles draw themselves in. In "You vs meme" the badge
+   spins in and the meme print slides in; picking another match swaps them.
+   "Matched" rows slide in and their bars fill as they scroll into view.
+7. **Buttons.** Lift 2px on hover; the arrow on dark buttons nudges right.
 
-| Token | Value | Use |
-| --- | --- | --- |
-| `--dur-quick` | 160ms | Hover, press |
-| `--dur-base` | 280ms | Tabs, chips, fades |
-| `--dur-slow` | 520ms | Phase changes on the print |
-| `--dur-sheen` | 1400ms | Gold sheen across the print |
-| `--ease-out` | `cubic-bezier(.16, 1, .3, 1)` | Entrances |
-| `--ease-in-out` | `cubic-bezier(.65, 0, .35, 1)` | Sweeps |
-| `spring.snappy` | stiffness 520, damping 34 | Chips, tabs, buttons |
-| `spring.soft` | stiffness 220, damping 26 | Print entrance, tilt |
-| `spring.pop` | stiffness 420, damping 17 | Stickers landing |
-
-Choreography:
-
-1. **Arrive.** The headline rises, then a lime scribble draws itself around
-   "meme" and a handwritten note with an arrow fades in. The print rises
-   with `spring.soft`, two corner stickers slap onto it and one sheen
-   crosses it. The torn meme strip scrolls on a 40 second loop and pauses
-   on hover.
-2. **Tilt.** Before a photo exists, the print follows the pointer by up to
-   6 degrees, like a card held in the hand. It stops once you edit, so
-   dragging stickers stays exact.
-3. **Shutter.** Taking a photo flashes the print white for 160ms and presses
-   it to 98% scale, then the photo develops in from a soft blur.
-4. **Scan.** A lime beam sweeps the photo, corner brackets breathe and a
-   dot grid lights up in a wave while Gemini reads the face.
-5. **Reveal.** The mood is written on the print word by word, the intensity
-   meter fills bar by bar and the number counts up.
-6. **Stickers.** New stickers pop in with `spring.pop` from a small, turned
-   start. Picking one up lifts it (scale 1.06, `--shadow-lift`); letting go
-   settles it.
-7. **Tray.** Chips and tabs share one sliding highlight (a shared
-   layout element), and tiles stagger in at 25ms each.
-8. **Compare.** The match badge spins in with `spring.pop`, the meme
-   print slides in from the right and a scribbled arrow draws itself.
-   Picking another match swaps the meme print and badge.
-9. **Memes.** Meme cards flip up into place one after another, the match
-   bars fill, and the best match gets an orange ribbon that pops on.
-10. **Buddy.** The stick figure acts out each step: waves at the start,
-   frames the shot while the camera is on, peers through a magnifier during
-   the scan, then acts out the mood (jumps for happy, slumps for sad, stomps
-   for angry, throws its arms up for surprised, shrugs for neutral, shivers
-   for fearful, leans away for disgusted).
-
-Reduced motion: with the system setting on, transforms, the tilt, the sweep,
-the stagger, the buddy's loops and the meme strip are off. Fades stay,
-so changes are still visible.
+Reduced motion: transforms, the badge spin, the stagger and the sweeps turn
+off. Fades stay.
 
 ## Components
 
-- **Hero.** Anton headline in two lines, the second indented, with a lime
-  scribbled circle and a handwritten note.
-- **Button.** `primary` is black with white text and a short arrow that
-  slides on hover; `big` is orange (the final download); `ghost` is white
-  and turns lime on hover. All are pills with a 2px line.
-- **Chip.** White pill with a 2px line; the chosen chip sits on a shared
-  black highlight with white text.
-- **Tabs.** Anton tabs with a lime marker that slides under the chosen one.
-- **Print.** White instant photo with tape, the mood below in Anton, the
-  details in Caveat.
-- **Meme strip.** A pink torn-paper band, turned 1.5 degrees, scrolling the
-  app's own caption and emoji stickers.
-- **Bento cards.** Steps as a 2 by 2 grid of white, pink, sky and lime
-  cards; the mood reading on pink; the tray on white.
-- **Sticker.** Image on the photo, dashed orange outline when chosen, lime
-  handle to resize and turn, orange button to remove.
-- **Compare.** Lime band: "You vs the meme" headline, two taped prints
-  (your photo, the meme from GIPHY), an orange match badge between them, a
-  card listing why it matched, chips for the other close matches, and
-  "Put this meme on my photo" and "Download side-by-side".
-- **Meme card.** White card with a 2px line (lime for the best match), the
-  meme, its name in Anton, its caption in Caveat and a black match bar.
-- **Save band.** Sky band at the end with the big orange "Download
-  picture", Share where the device allows it, and "Take another".
-- **Mood buddy.** A black-line stick figure with a white bubble in Caveat.
+- **Nav.** Brand in expanded Archivo, small uppercase links, meme count.
+- **Frame.** Black, 12px padding and gaps, grid areas: header across the
+  top; steps on the left; the scanner card in the middle; mood, top match
+  and badge stacked on the right. On phones it becomes one column.
+- **Header card.** Brand with a ringed ® mark, status pill, meme-count pill,
+  and the "Moodmatch" swatch strip (one swatch per mood).
+- **Scanner card.** Butter. Giant expanded word, a one-line note, the 4:3
+  viewport, then pill controls: Turn on camera, Take photo, Upload a photo,
+  Camera off, Retake, See you vs meme.
+- **Mood card.** Emoji, mood label, description, ten-cell meter, intensity.
+- **Top match card.** Orange, tag, meme name, match %, big ↗.
+- **Badge card.** Round sticker with "Read your vibe * find your meme"
+  running round the edge, turning slowly.
+- **You vs meme band.** Sky. Poster title with a handwritten "vs", two taped
+  prints (your photo, the meme), a black match badge circled in lime, a
+  taped note card with the reasons, chips for other matches, and "Put this
+  meme on my photo" and "Download side-by-side".
+- **Matched band.** Pink. Giant "Just / Mat / ched" on the left; on the
+  right a ruled list: rank, meme thumbnail, name, caption, match bar, %,
+  "Add meme" and "Caption".
+- **Stickers band.** Circled poster title and the tray: Anton tabs, sticker
+  tiles like product cards, the caption maker and GIPHY search.
+- **Save footer.** Sky. "Save it*", the main Download picture button, Share
+  and Take another, and a ruled line of credits.
+- **Sticker on the photo.** Dashed black outline when chosen, lime handle to
+  resize and turn, orange button to remove.
 
 ## Stickers and meme matching
 
