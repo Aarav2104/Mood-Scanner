@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { AnimatePresence, motion } from "motion/react";
-import { matchMemes, matchReasons } from "./memes";
+import { matchMemes, matchReasons, memePick } from "./memes";
 import { GIPHY_KEY, loadMemeSticker } from "./giphy";
 import { composeCompare, saveFile } from "./exportImage";
 import Doodle from "./Doodle";
@@ -18,13 +18,13 @@ export default function CompareSection({ moodData, photo, onAdd, onError }) {
   useEffect(() => {
     if (!GIPHY_KEY || !meme) return undefined;
     const ctrl = new AbortController();
-    loadMemeSticker(meme.giphy, { signal: ctrl.signal })
+    loadMemeSticker(meme.giphy, { signal: ctrl.signal, pick: memePick(meme, moodData) })
       .then((item) => setMedia({ id: meme.id, item, failed: !item }))
       .catch((e) => {
         if (e.name !== "AbortError") setMedia({ id: meme.id, item: null, failed: true });
       });
     return () => ctrl.abort();
-  }, [meme]);
+  }, [meme, moodData]);
 
   if (!meme) return null;
   const current = media.id === meme.id ? media : { item: null, failed: !GIPHY_KEY };

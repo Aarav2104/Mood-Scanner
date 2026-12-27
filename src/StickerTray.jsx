@@ -20,6 +20,11 @@ const QUICK_PICKS = [
   { id: "heroes", label: "Superheroes", q: "superhero" },
   { id: "faces", label: "Weird faces", q: "funny face" },
   { id: "flork", label: "Flork", q: "flork" },
+  { id: "cats", label: "Meme cats", q: "cat meme" },
+  { id: "orange", label: "Orange cat", q: "orange cat" },
+  { id: "dogs", label: "Meme dogs", q: "dog meme" },
+  { id: "husky", label: "Husky", q: "husky" },
+  { id: "doge", label: "Doge", q: "doge" },
 ];
 
 const tile = {

@@ -10,15 +10,19 @@
 const API = "https://api.giphy.com/v1";
 export const GIPHY_KEY = import.meta.env.VITE_GIPHY_API_KEY || "";
 
+// Stickers are still images, never moving GIFs. GIPHY gives every sticker and
+// GIF a "still" copy: a single frame, transparent background kept for stickers.
 function toSticker(item) {
-  const r = item?.images?.fixed_width;
-  if (!r?.url || !r.width || !r.height) return null;
+  const im = item?.images || {};
+  const r = [im.fixed_width_still, im.original_still].find((x) => x?.url && x.width && x.height);
+  if (!r) return null;
   return {
     kind: "giphy",
+    still: true,
     id: item.id,
     label: item.title || "GIPHY sticker",
     src: r.url,
-    preview: item.images.fixed_width_small?.url || r.url,
+    preview: im.fixed_width_small_still?.url || r.url,
     aspect: Number(r.height) / Number(r.width),
   };
 }
@@ -29,12 +33,13 @@ function toSticker(item) {
 const LIST_TTL_MS = 5 * 60 * 1000;
 const lists = new Map();
 
-export async function loadGiphyStickers({ query = "", limit = 24, signal, fresh = false, type = "stickers" } = {}) {
+export async function loadGiphyStickers({ query = "", limit = 24, offset = 0, signal, fresh = false, type = "stickers" } = {}) {
   if (!GIPHY_KEY) throw new Error("missing-key");
-  const key = `${type}:${limit}:${query.trim().toLowerCase()}`;
+  const key = `${type}:${limit}:${offset}:${query.trim().toLowerCase()}`;
   const hit = lists.get(key);
   if (!fresh && hit && Date.now() - hit.at < LIST_TTL_MS) return hit.items;
   const params = new URLSearchParams({ api_key: GIPHY_KEY, limit: String(limit), rating: "pg" });
+  if (offset > 0) params.set("offset", String(Math.min(offset, 50)));
   const q = query.trim().slice(0, 50);
   if (q) params.set("q", q);
   const res = await fetch(`${API}/${type}/${q ? "search" : "trending"}?${params}`, { signal });
@@ -45,11 +50,18 @@ export async function loadGiphyStickers({ query = "", limit = 24, signal, fresh 
   return items;
 }
 
-// The top GIPHY result for a meme's search phrase. Cut-out stickers first,
-// since they sit on a photo best; if GIPHY has none, the first GIF.
-export async function loadMemeSticker(query, { signal } = {}) {
-  const [sticker] = await loadGiphyStickers({ query, limit: 1, signal });
-  if (sticker) return sticker;
-  const [gif] = await loadGiphyStickers({ query, limit: 1, signal, type: "gifs" });
-  return gif || null;
+// One GIPHY result for a meme's search phrase, as a still image. Cut-out
+// stickers first, since they sit on a photo best; if GIPHY has none, a GIF's
+// still frame. `pick` (0-3) asks for a different one of GIPHY's top results,
+// so the same meme doesn't always show the same picture.
+export async function loadMemeSticker(query, { signal, pick = 0 } = {}) {
+  for (const type of ["stickers", "gifs"]) {
+    if (pick > 0) {
+      const [other] = await loadGiphyStickers({ query, limit: 1, offset: pick, signal, type });
+      if (other) return other;
+    }
+    const [first] = await loadGiphyStickers({ query, limit: 1, signal, type });
+    if (first) return first;
+  }
+  return null;
 }

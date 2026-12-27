@@ -25,7 +25,7 @@ test("a pointing gesture finds DiCaprio pointing, an ok gesture finds the ok mem
 
 test("no expression scores falls back to the mood", () => {
   const top = matchMemes({ mood: "sad", expressions: {} }, 2);
-  assert.ok(top.some((m) => m.id === "sad-pablo" || m.id === "crying-jordan"));
+  assert.ok(top.every((m) => m.w.sad), top.map((m) => m.id).join());
   assert.equal(matchScore(MEMES[0], {}), 0);
 });
 
@@ -37,4 +37,39 @@ test("match reasons name the cues that drove the match", async () => {
   assert.equal(r[0].label, "a hand over the mouth");
   assert.equal(r[0].you, 9);
   for (const k of Object.keys(CUE_LABELS)) assert.ok(typeof CUE_LABELS[k] === "string");
+});
+
+test("famous animal memes are in the list", () => {
+  for (const id of ["orange-cat-happy", "husky-scream", "doge", "cheems", "banana-cat", "walter-dog"]) {
+    assert.ok(MEMES.some((m) => m.id === id), id);
+  }
+});
+
+test("each scan's seed changes close picks but keeps a clear winner", () => {
+  const md = { expressions: { happy: 8, laughing: 5, excited: 6 } };
+  const lists = new Set([1, 2, 3, 4, 5, 6, 7, 8].map((seed) => matchMemes({ ...md, seed }, 4).map((m) => m.id).join()));
+  assert.ok(lists.size >= 4, `only ${lists.size} different lists`);
+  // The same seed gives the same list everywhere on the page.
+  assert.equal(matchMemes({ ...md, seed: 7 }, 4).map((m) => m.id).join(), matchMemes({ ...md, seed: 7 }, 4).map((m) => m.id).join());
+  for (const seed of [1, 2, 3, 4, 5]) {
+    assert.equal(matchMemes({ expressions: { pointing: 10, excited: 7, happy: 6 }, seed }, 1)[0].id, "dicaprio-pointing");
+  }
+});
+
+test("a list never has more than two from one family", () => {
+  for (const seed of [1, 2, 3, 4, 5, 6]) {
+    const groups = {};
+    for (const m of matchMemes({ expressions: { sad: 9, crying: 8 }, seed }, 6)) {
+      if (m.group) groups[m.group] = (groups[m.group] || 0) + 1;
+    }
+    assert.ok(Object.values(groups).every((n) => n <= 2), JSON.stringify(groups));
+  }
+});
+
+test("memePick chooses one of GIPHY's top four results", async () => {
+  const { memePick } = await import("../src/memes.js");
+  const picks = new Set([1, 2, 3, 4, 5, 6, 7, 8, 9].map((seed) => memePick(MEMES[0], { seed })));
+  assert.ok([...picks].every((p) => p >= 0 && p <= 3));
+  assert.ok(picks.size > 1);
+  assert.equal(memePick(MEMES[0], {}), 0);
 });
