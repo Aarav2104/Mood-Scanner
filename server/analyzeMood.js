@@ -5,7 +5,7 @@
 // gemini-flash-latest always points at Google's newest Flash model, so the app
 // keeps working when Google retires a version (gemini-2.5-flash is deprecated
 // and new projects get 404 for it). GEMINI_MODEL can pin a model instead.
-export const DEFAULT_MODELS = ["gemini-flash-latest", "gemini-3.8-flash"];
+export const DEFAULT_MODELS = ["gemini-flash-latest", "gemini-3.8-flash", "gemini-flash-lite-latest"];
 
 export function modelsToTry(model) {
   const pinned = /^[a-z0-9.-]+$/.test(model || "") ? [model] : [];
@@ -102,12 +102,19 @@ export async function describeGeminiError(upstream) {
     kind = "limit";
     message = "The Gemini key has hit its usage limit. Wait a minute and try again.";
   } else if (code >= 500) {
+    kind = "busy";
     message = "Google's mood AI is having trouble right now. Try again in a moment.";
   }
   return { code, status, reason, kind, message };
 }
 
-export async function handleAnalyzeMood(request, { apiKey, model, fetchImpl = fetch } = {}) {
+const BUSY = [429, 500, 503];
+const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+
+export async function handleAnalyzeMood(
+  request,
+  { apiKey, model, fetchImpl = fetch, attemptTimeoutMs = 20_000, totalTimeoutMs = 40_000, retryDelayMs = 800 } = {},
+) {
   if (request.method !== "POST") {
     return json(405, { error: "Use POST." });
   }
@@ -134,37 +141,86 @@ export async function handleAnalyzeMood(request, { apiKey, model, fetchImpl = fe
     return json(400, { error: "Image must be base64 JPEG data." });
   }
 
-  const payload = JSON.stringify({
-    contents: [
-      {
-        parts: [
-          { inline_data: { mime_type: "image/jpeg", data: image } },
-          { text: PROMPT },
-        ],
-      },
-    ],
-    generationConfig: { responseMimeType: "application/json" },
-  });
-
-  let upstream;
-  for (const name of modelsToTry(model)) {
-    try {
-      upstream = await fetchImpl(geminiUrl(name), {
-        method: "POST",
-        headers: {
-          "Content-Type": "application/json",
-          // Sent as a header, not in the URL, so it stays out of request logs.
-          "x-goog-api-key": apiKey,
+  const makeBody = (thinking) =>
+    JSON.stringify({
+      contents: [
+        {
+          parts: [
+            { inline_data: { mime_type: "image/jpeg", data: image } },
+            { text: PROMPT },
+          ],
         },
-        body: payload,
-      });
-    } catch (e) {
-      console.error("Gemini request failed:", e?.message);
-      return json(502, { error: "Could not reach the mood AI." });
+      ],
+      generationConfig: {
+        responseMimeType: "application/json",
+        // Low thinking keeps the answer quick; reading a face doesn't need more.
+        ...(thinking ? { thinkingConfig: { thinkingLevel: "low" } } : {}),
+      },
+    });
+
+  const deadline = Date.now() + totalTimeoutMs;
+  let upstream = null;
+  let timedOut = false;
+  let thinking = true;
+  const models = modelsToTry(model);
+
+  for (let i = 0; i < models.length && Date.now() < deadline; i++) {
+    const name = models[i];
+    // Each model gets one quick retry when Google is busy.
+    for (let attempt = 0; attempt < 2 && Date.now() < deadline; attempt++) {
+      const started = Date.now();
+      const controller = new AbortController();
+      const limit = Math.min(attemptTimeoutMs, deadline - started);
+      const timer = setTimeout(() => controller.abort(), limit);
+      try {
+        upstream = await fetchImpl(geminiUrl(name), {
+          method: "POST",
+          headers: {
+            "Content-Type": "application/json",
+            // Sent as a header, not in the URL, so it stays out of request logs.
+            "x-goog-api-key": apiKey,
+          },
+          body: makeBody(thinking),
+          signal: controller.signal,
+        });
+      } catch (e) {
+        upstream = null;
+        if (e?.name === "AbortError") {
+          timedOut = true;
+          console.error("Gemini timed out:", name, `${Date.now() - started}ms`);
+          break; // try the next model
+        }
+        console.error("Gemini request failed:", e?.message);
+        return json(502, { error: "Could not reach the mood AI." });
+      } finally {
+        clearTimeout(timer);
+      }
+      console.log("Gemini answered", name, upstream.status, `${Date.now() - started}ms`);
+
+      // A model that doesn't take the thinking setting: ask again without it.
+      if (upstream.status === 400 && thinking) {
+        const peek = await upstream.clone().text().catch(() => "");
+        if (/thinking/i.test(peek)) {
+          thinking = false;
+          attempt -= 1;
+          continue;
+        }
+      }
+      if (!BUSY.includes(upstream.status)) break;
+      if (attempt === 0) await sleep(Math.min(retryDelayMs, Math.max(0, deadline - Date.now())));
     }
-    // Only a missing model moves on to the next one.
-    if (upstream.status !== 404) break;
-    console.error("Gemini model not found:", name);
+    if (upstream && upstream.ok) break;
+    // Move on only when the model is missing, busy or too slow.
+    if (upstream && !(upstream.status === 404 || BUSY.includes(upstream.status))) break;
+  }
+
+  if (!upstream) {
+    return json(504, {
+      error: timedOut
+        ? "The mood AI took too long to answer. Try again."
+        : "Could not reach the mood AI.",
+      kind: "timeout",
+    });
   }
   if (!upstream.ok) {
     const info = await describeGeminiError(upstream);

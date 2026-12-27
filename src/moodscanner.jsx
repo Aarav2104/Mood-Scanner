@@ -20,6 +20,33 @@ import { MEMES, matchMemes } from "./memes";
 import { composeImage, saveFile } from "./exportImage";
 
 const OUT_W = 1280;
+// The mood AI only needs a small copy, which uploads and reads much faster.
+const AI_W = 512;
+// Stop waiting a little after the server's own 40-second limit.
+const AI_TIMEOUT_MS = 50_000;
+
+// Make a small JPEG copy of a photo for the mood AI.
+function shrinkForAI(dataURL) {
+  return new Promise((resolve) => {
+    // If the copy can't be made quickly, send the photo as it is.
+    const fallback = setTimeout(() => resolve(dataURL), 3000);
+    const done = (v) => {
+      clearTimeout(fallback);
+      resolve(v);
+    };
+    const img = new Image();
+    img.onload = () => {
+      if (img.naturalWidth <= AI_W) return done(dataURL);
+      const canvas = document.createElement("canvas");
+      canvas.width = AI_W;
+      canvas.height = Math.round((AI_W * img.naturalHeight) / img.naturalWidth);
+      canvas.getContext("2d").drawImage(img, 0, 0, canvas.width, canvas.height);
+      done(canvas.toDataURL("image/jpeg", 0.8));
+    };
+    img.onerror = () => done(dataURL);
+    img.src = dataURL;
+  });
+}
 
 // Where new stickers land, in turn: the corners and edges, away from the
 // middle of the photo where a face usually is.
@@ -238,13 +265,17 @@ function MoodScannerApp() {
     setPhoto(dataURL);
     setFailure(null);
     setPhase("scanning");
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), AI_TIMEOUT_MS);
     try {
+      const small = await shrinkForAI(dataURL);
       // The Gemini call runs on the server (api/analyze-mood.js), so the API key
       // never reaches the browser.
       const response = await fetch("/api/analyze-mood", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ image: dataURL.split(",")[1] }),
+        body: JSON.stringify({ image: small.split(",")[1] }),
+        signal: controller.signal,
       });
       const result = await response.json().catch(() => ({}));
       if (!response.ok) {
@@ -269,12 +300,16 @@ function MoodScannerApp() {
       // only the mood reading failed.
       setPhase("failed");
       setFailure({
-        kind: e.kind || "network",
+        kind: e.name === "AbortError" ? "timeout" : e.kind || "network",
         message:
-          e.message && e.message !== "Mood analysis failed" && e.name !== "TypeError"
-            ? e.message
-            : "The mood reading didn't reach the server. Check your connection and try again.",
+          e.name === "AbortError"
+            ? "The mood reading took too long. Try again."
+            : e.message && e.message !== "Mood analysis failed" && e.name !== "TypeError"
+              ? e.message
+              : "The mood reading didn't reach the server. Check your connection and try again.",
       });
+    } finally {
+      clearTimeout(timer);
     }
   }, []);
 

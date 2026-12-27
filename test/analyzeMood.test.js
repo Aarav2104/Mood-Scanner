@@ -169,3 +169,51 @@ test("moves to the next model when Google says a model is not found", async () =
     console.error = orig;
   }
 });
+
+const quiet = async (fn) => {
+  const e = console.error, l = console.log;
+  console.error = () => {};
+  console.log = () => {};
+  try { return await fn(); } finally { console.error = e; console.log = l; }
+};
+const postImage = () => new Request("http://x/api/analyze-mood", { method: "POST", body: JSON.stringify({ image: "QUJD" }) });
+const ok = () => new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: '{"mood":"happy"}' }] } }] }));
+const busy = () => new Response(JSON.stringify({ error: { code: 503, status: "UNAVAILABLE" } }), { status: 503 });
+
+test("retries once when Google is busy, then moves to the next model", async () => {
+  const urls = [];
+  const fetchImpl = async (u, init) => {
+    urls.push(u);
+    assert.equal(JSON.parse(init.body).generationConfig.thinkingConfig.thinkingLevel, "low");
+    return urls.length <= 2 ? busy() : ok();
+  };
+  const res = await quiet(() => handleAnalyzeMood(postImage(), { apiKey: "k", fetchImpl, retryDelayMs: 1 }));
+  assert.equal(res.status, 200);
+  assert.equal(urls.length, 3);
+  assert.match(urls[0], /gemini-flash-latest/);
+  assert.match(urls[1], /gemini-flash-latest/);
+  assert.match(urls[2], /gemini-3\.8-flash/);
+});
+
+test("stops waiting and says so when Google is too slow", async () => {
+  const fetchImpl = (u, init) =>
+    new Promise((_, reject) => init.signal.addEventListener("abort", () => reject(Object.assign(new Error("aborted"), { name: "AbortError" }))));
+  const started = Date.now();
+  const res = await quiet(() => handleAnalyzeMood(postImage(), { apiKey: "k", fetchImpl, attemptTimeoutMs: 30, totalTimeoutMs: 120 }));
+  assert.equal(res.status, 504);
+  assert.match((await res.json()).error, /took too long/);
+  assert.ok(Date.now() - started < 1000);
+});
+
+test("asks again without the thinking setting if a model rejects it", async () => {
+  const bodies = [];
+  const fetchImpl = async (u, init) => {
+    bodies.push(JSON.parse(init.body));
+    return bodies.length === 1
+      ? new Response(JSON.stringify({ error: { code: 400, message: "thinking_level is not supported" } }), { status: 400 })
+      : ok();
+  };
+  const res = await quiet(() => handleAnalyzeMood(postImage(), { apiKey: "k", fetchImpl }));
+  assert.equal(res.status, 200);
+  assert.equal(bodies[1].generationConfig.thinkingConfig, undefined);
+});
