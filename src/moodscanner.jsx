@@ -172,7 +172,8 @@ function MoodScannerApp() {
   const slotRef = useRef(0);
   const fileRef = useRef(null);
 
-  const [phase, setPhase] = useState("off"); // off | live | scanning | edit
+  const [phase, setPhase] = useState("off"); // off | live | scanning | failed | edit
+  const [failure, setFailure] = useState(null);
   const [photo, setPhoto] = useState(null);
   const [moodData, setMoodData] = useState(null);
   const [stickers, setStickers] = useState([]);
@@ -217,6 +218,7 @@ function MoodScannerApp() {
     setStickers([]);
     setSelectedId(null);
     setNotice(null);
+    setFailure(null);
   };
 
   const turnOff = () => {
@@ -234,6 +236,7 @@ function MoodScannerApp() {
   // Send the photo to the server function and set up the editor.
   const analyze = useCallback(async (dataURL) => {
     setPhoto(dataURL);
+    setFailure(null);
     setPhase("scanning");
     try {
       // The Gemini call runs on the server (api/analyze-mood.js), so the API key
@@ -244,7 +247,11 @@ function MoodScannerApp() {
         body: JSON.stringify({ image: dataURL.split(",")[1] }),
       });
       const result = await response.json().catch(() => ({}));
-      if (!response.ok) throw new Error(result.error || "Mood analysis failed");
+      if (!response.ok) {
+        const err = new Error(result.error || "Mood analysis failed");
+        err.kind = result.kind;
+        throw err;
+      }
 
       setMoodData(result);
       // Start the photo off with the AI's caption along the bottom and the
@@ -258,13 +265,16 @@ function MoodScannerApp() {
       setSelectedId(null);
       setPhase("edit");
     } catch (e) {
-      setPhoto(null);
-      setPhase(streamRef.current ? "live" : "off");
-      setError(
-        e.message && e.message !== "Mood analysis failed"
-          ? `${e.message} Try the photo again.`
-          : "The mood reading didn't work. Check your connection and try the photo again.",
-      );
+      // Keep the photo on screen so it's clear the photo was taken and sent;
+      // only the mood reading failed.
+      setPhase("failed");
+      setFailure({
+        kind: e.kind || "network",
+        message:
+          e.message && e.message !== "Mood analysis failed" && e.name !== "TypeError"
+            ? e.message
+            : "The mood reading didn't reach the server. Check your connection and try again.",
+      });
     }
   }, []);
 
@@ -453,7 +463,7 @@ function MoodScannerApp() {
 
         <motion.div className="card card-main" {...card(2)}>
           <div className="main-top">
-            <h2 className="main-word">{edit ? "Got it" : phase === "scanning" ? "Reading" : "Scan"}</h2>
+            <h2 className="main-word">{edit ? "Got it" : phase === "scanning" ? "Reading" : phase === "failed" ? "Hmm" : "Scan"}</h2>
             <p>{edit ? "Drag the stickers, then scroll for your meme match" : "Read your mood. Find your meme."}</p>
           </div>
 
@@ -480,6 +490,21 @@ function MoodScannerApp() {
                 <motion.div key="scan" className="photo-layer" {...layer}>
                   <img className="stage-photo" src={photo} alt="Your photo" />
                   <ScanOverlay />
+                </motion.div>
+              )}
+              {phase === "failed" && photo && (
+                <motion.div key="failed" className="photo-layer" {...layer}>
+                  <img className="stage-photo stage-photo-dim" src={photo} alt="Your photo" />
+                  <motion.div
+                    className="fail-card"
+                    role="alert"
+                    initial={{ y: 16, opacity: 0, rotate: -2 }}
+                    animate={{ y: 0, opacity: 1, rotate: -1 }}
+                    transition={{ type: "spring", stiffness: 320, damping: 24 }}
+                  >
+                    <strong>Your photo is fine. The mood reading didn't come back.</strong>
+                    <span>{failure?.message}</span>
+                  </motion.div>
                 </motion.div>
               )}
               {phase === "edit" && photo && (
@@ -534,6 +559,16 @@ function MoodScannerApp() {
               </button>
             )}
             {phase === "scanning" && <span className="hand scanning-note">reading your expression…</span>}
+            {phase === "failed" && (
+              <>
+                <button type="button" className="btn btn-dark" onClick={() => analyze(photo)}>
+                  Try again
+                </button>
+                <button type="button" className="btn btn-light" onClick={retake}>
+                  Use another photo
+                </button>
+              </>
+            )}
             {edit && (
               <>
                 <a className="btn btn-dark" href="#compare">

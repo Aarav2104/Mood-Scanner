@@ -2,8 +2,11 @@
 // Function in production, the Vite dev server locally), so the Gemini API key
 // never reaches the browser.
 
-const GEMINI_URL =
-  "https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent";
+// GEMINI_MODEL is optional; it lets the model change without a code change.
+function geminiUrl(model) {
+  const name = /^[a-z0-9.-]+$/.test(model || "") ? model : "gemini-2.5-flash";
+  return `https://generativelanguage.googleapis.com/v1beta/models/${name}:generateContent`;
+}
 
 // A 640x480 JPEG at quality 0.85 is usually well under 200 KB of base64.
 // The cap stops the endpoint being used to send large files through the key.
@@ -21,7 +24,7 @@ export const EXPRESSIONS = [
   "eyebrow_raise", "thinking", "hand_over_mouth", "pointing", "ok_gesture", "fist_bite",
 ];
 
-const PROMPT = `Analyze this person's facial expression, mood and any hand gesture. Describe only what the face and hands are doing. Do not identify the person or say who they resemble. Respond ONLY with valid JSON, no markdown or extra text:
+const PROMPT = `Analyze this person's facial expression, mood and any hand gesture. The photo may be taken at any angle, off-centre, tilted, in profile, partly covered or in poor light: always give your best reading and never refuse. If no face is visible, read the mood from posture and gesture and keep the scores low. Describe only what the face and hands are doing. Do not identify the person or say who they resemble. Respond ONLY with valid JSON, no markdown or extra text:
 {
   "mood": "happy|sad|angry|surprised|neutral|fearful|disgusted",
   "emoji": "single most fitting emoji",
@@ -62,7 +65,41 @@ export function cleanMoodResult(raw) {
   };
 }
 
-export async function handleAnalyzeMood(request, { apiKey, fetchImpl = fetch } = {}) {
+// Turn Google's error into a short reason for the logs and a plain message
+// for the page. Only Google's status and reason code are logged, never the key.
+export async function describeGeminiError(upstream) {
+  let status = "";
+  let reason = "";
+  try {
+    const data = await upstream.json();
+    status = text(data?.error?.status, 60);
+    const details = Array.isArray(data?.error?.details) ? data.error.details : [];
+    reason = text(details.find((d) => typeof d?.reason === "string")?.reason, 60);
+  } catch {
+    // Body was not JSON; the HTTP status is still logged.
+  }
+  const code = upstream.status;
+  let message = "The mood AI could not read this photo.";
+  let kind = "upstream";
+  if (code === 400 && /API_KEY_INVALID/.test(reason)) {
+    kind = "key";
+    message = "Google says the Gemini key on the server is not valid.";
+  } else if (code === 401 || code === 403) {
+    kind = "key";
+    message = "Google turned down the request, so the Gemini key on the server needs checking.";
+  } else if (code === 404) {
+    kind = "model";
+    message = "The Gemini model this app asks for is not available.";
+  } else if (code === 429) {
+    kind = "limit";
+    message = "The Gemini key has hit its usage limit. Wait a minute and try again.";
+  } else if (code >= 500) {
+    message = "Google's mood AI is having trouble right now. Try again in a moment.";
+  }
+  return { code, status, reason, kind, message };
+}
+
+export async function handleAnalyzeMood(request, { apiKey, model, fetchImpl = fetch } = {}) {
   if (request.method !== "POST") {
     return json(405, { error: "Use POST." });
   }
@@ -91,7 +128,7 @@ export async function handleAnalyzeMood(request, { apiKey, fetchImpl = fetch } =
 
   let upstream;
   try {
-    upstream = await fetchImpl(GEMINI_URL, {
+    upstream = await fetchImpl(geminiUrl(model), {
       method: "POST",
       headers: {
         "Content-Type": "application/json",
@@ -107,6 +144,7 @@ export async function handleAnalyzeMood(request, { apiKey, fetchImpl = fetch } =
             ],
           },
         ],
+        generationConfig: { responseMimeType: "application/json" },
       }),
     });
   } catch (e) {
@@ -115,8 +153,9 @@ export async function handleAnalyzeMood(request, { apiKey, fetchImpl = fetch } =
   }
 
   if (!upstream.ok) {
-    console.error("Gemini returned status", upstream.status);
-    return json(502, { error: "The mood AI could not read this photo." });
+    const info = await describeGeminiError(upstream);
+    console.error("Gemini returned status", info.code, info.status || "-", info.reason || "-");
+    return json(502, { error: info.message, kind: info.kind });
   }
 
   try {

@@ -369,6 +369,31 @@ input {
   transform: scaleX(-1);
 }
 
+.stage-photo-dim {
+  filter: grayscale(0.5) brightness(0.7);
+}
+
+.fail-card {
+  position: absolute;
+  left: var(--s-16);
+  right: var(--s-16);
+  bottom: var(--s-16);
+  display: grid;
+  gap: var(--s-4);
+  padding: var(--s-12) var(--s-16);
+  background: var(--card);
+  color: var(--ink);
+  border: 2px solid var(--ink);
+  border-radius: 14px;
+  box-shadow: 4px 4px 0 var(--orange);
+  font-size: var(--fs-15);
+  line-height: 1.4;
+}
+
+.fail-card strong {
+  font-size: var(--fs-16);
+}
+
 .face-guide {
   position: absolute;
   left: 33%;

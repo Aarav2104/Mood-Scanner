@@ -4,5 +4,8 @@
 import { handleAnalyzeMood } from "../server/analyzeMood.js";
 
 export async function POST(request) {
-  return handleAnalyzeMood(request, { apiKey: process.env.GEMINI_API_KEY });
+  return handleAnalyzeMood(request, {
+    apiKey: process.env.GEMINI_API_KEY,
+    model: process.env.GEMINI_MODEL,
+  });
 }

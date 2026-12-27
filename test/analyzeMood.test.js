@@ -104,3 +104,45 @@ test("build stops if a Gemini key has the public VITE_ prefix", async () => {
   assert.throws(() => assertNoExposedSecrets({ VITE_GEMINI_API_KEY: "x" }), /GEMINI_API_KEY \(no VITE_ prefix\)/);
   assert.doesNotThrow(() => assertNoExposedSecrets({ GEMINI_API_KEY: "y", VITE_GIPHY_API_KEY: "z" }));
 });
+
+test("explains a Google 403 without leaking the key", async () => {
+  const logs = [];
+  const orig = console.error;
+  console.error = (...a) => logs.push(a.join(" "));
+  try {
+    const fetchImpl = async () =>
+      new Response(
+        JSON.stringify({ error: { code: 403, status: "PERMISSION_DENIED", details: [{ reason: "API_KEY_HTTP_REFERRER_BLOCKED" }] } }),
+        { status: 403 },
+      );
+    const res = await handleAnalyzeMood(
+      new Request("http://x/api/analyze-mood", { method: "POST", body: JSON.stringify({ image: "QUJD" }) }),
+      { apiKey: "secret-test-key", fetchImpl },
+    );
+    assert.equal(res.status, 502);
+    const body = await res.json();
+    assert.equal(body.kind, "key");
+    assert.match(body.error, /key on the server needs checking/);
+    assert.ok(logs.some((l) => l.includes("API_KEY_HTTP_REFERRER_BLOCKED")));
+    assert.ok(!logs.some((l) => l.includes("secret-test-key")));
+  } finally {
+    console.error = orig;
+  }
+});
+
+test("asks Gemini for JSON and uses GEMINI_MODEL when set", async () => {
+  let url, sent;
+  const fetchImpl = async (u, init) => {
+    url = u;
+    sent = JSON.parse(init.body);
+    return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: '{"mood":"happy"}' }] } }] }));
+  };
+  const res = await handleAnalyzeMood(
+    new Request("http://x/api/analyze-mood", { method: "POST", body: JSON.stringify({ image: "QUJD" }) }),
+    { apiKey: "k", model: "gemini-flash-latest", fetchImpl },
+  );
+  assert.equal(res.status, 200);
+  assert.match(url, /models\/gemini-flash-latest:generateContent$/);
+  assert.equal(sent.generationConfig.responseMimeType, "application/json");
+  assert.match(sent.contents[0].parts[1].text, /any angle/);
+});
