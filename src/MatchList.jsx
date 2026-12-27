@@ -1,23 +1,23 @@
 import { useEffect, useMemo, useState } from "react";
 import { motion } from "motion/react";
-import { matchMemes } from "./memes";
+import { matchMemes, memePick } from "./memes";
 import { GIPHY_KEY, loadMemeSticker } from "./giphy";
 import { captionSticker } from "./stickers";
 import { ease, spring } from "./design/motion";
 
-function MatchRow({ meme, rank, onAdd }) {
+function MatchRow({ meme, rank, moodData, onAdd }) {
   const [media, setMedia] = useState({ item: null, failed: !GIPHY_KEY });
 
   useEffect(() => {
     if (!GIPHY_KEY) return undefined;
     const ctrl = new AbortController();
-    loadMemeSticker(meme.giphy, { signal: ctrl.signal })
+    loadMemeSticker(meme.giphy, { signal: ctrl.signal, pick: memePick(meme, moodData) })
       .then((item) => setMedia({ item, failed: !item }))
       .catch((e) => {
         if (e.name !== "AbortError") setMedia({ item: null, failed: true });
       });
     return () => ctrl.abort();
-  }, [meme.giphy]);
+  }, [meme.giphy, moodData]);
 
   const pct = Math.round(meme.score * 100);
   return (
@@ -68,7 +68,7 @@ export default function MatchList({ moodData, onAdd }) {
       </div>
       <ol className="match-rows">
         {list.map((m, i) => (
-          <MatchRow key={m.id} meme={m} rank={i} onAdd={onAdd} />
+          <MatchRow key={m.id} meme={m} rank={i} moodData={moodData} onAdd={onAdd} />
         ))}
       </ol>
     </section>

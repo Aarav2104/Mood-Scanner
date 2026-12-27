@@ -284,7 +284,8 @@ function MoodScannerApp() {
         throw err;
       }
 
-      setMoodData(result);
+      // A new seed each scan, so similar photos get a fresh mix of close memes.
+      setMoodData({ ...result, seed: Math.floor(Math.random() * 2 ** 31) });
       // Start the photo off with the AI's caption along the bottom and the
       // mood emoji in a corner. Both can be moved or removed.
       const caption = VIBE_CAPTIONS[result.recommendedMeme] || result.moodLabel;

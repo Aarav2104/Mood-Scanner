@@ -59,7 +59,8 @@ npm install
 GEMINI_API_KEY=your_api_key_here
 ```
 
-To turn on trending stickers, also add a free GIPHY key from
+Meme stickers load from GIPHY as still images (GIPHY's single-frame "still"
+copies), so nothing on the photo moves. To turn them on, add a free GIPHY key from
 https://developers.giphy.com/dashboard/ :
 
 ```
