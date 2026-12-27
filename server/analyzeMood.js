@@ -2,9 +2,17 @@
 // Function in production, the Vite dev server locally), so the Gemini API key
 // never reaches the browser.
 
-// GEMINI_MODEL is optional; it lets the model change without a code change.
-function geminiUrl(model) {
-  const name = /^[a-z0-9.-]+$/.test(model || "") ? model : "gemini-2.5-flash";
+// gemini-flash-latest always points at Google's newest Flash model, so the app
+// keeps working when Google retires a version (gemini-2.5-flash is deprecated
+// and new projects get 404 for it). GEMINI_MODEL can pin a model instead.
+export const DEFAULT_MODELS = ["gemini-flash-latest", "gemini-3.8-flash"];
+
+export function modelsToTry(model) {
+  const pinned = /^[a-z0-9.-]+$/.test(model || "") ? [model] : [];
+  return [...new Set([...pinned, ...DEFAULT_MODELS])];
+}
+
+function geminiUrl(name) {
   return `https://generativelanguage.googleapis.com/v1beta/models/${name}:generateContent`;
 }
 
@@ -126,32 +134,38 @@ export async function handleAnalyzeMood(request, { apiKey, model, fetchImpl = fe
     return json(400, { error: "Image must be base64 JPEG data." });
   }
 
-  let upstream;
-  try {
-    upstream = await fetchImpl(geminiUrl(model), {
-      method: "POST",
-      headers: {
-        "Content-Type": "application/json",
-        // Sent as a header, not in the URL, so it stays out of request logs.
-        "x-goog-api-key": apiKey,
-      },
-      body: JSON.stringify({
-        contents: [
-          {
-            parts: [
-              { inline_data: { mime_type: "image/jpeg", data: image } },
-              { text: PROMPT },
-            ],
-          },
+  const payload = JSON.stringify({
+    contents: [
+      {
+        parts: [
+          { inline_data: { mime_type: "image/jpeg", data: image } },
+          { text: PROMPT },
         ],
-        generationConfig: { responseMimeType: "application/json" },
-      }),
-    });
-  } catch (e) {
-    console.error("Gemini request failed:", e?.message);
-    return json(502, { error: "Could not reach the mood AI." });
-  }
+      },
+    ],
+    generationConfig: { responseMimeType: "application/json" },
+  });
 
+  let upstream;
+  for (const name of modelsToTry(model)) {
+    try {
+      upstream = await fetchImpl(geminiUrl(name), {
+        method: "POST",
+        headers: {
+          "Content-Type": "application/json",
+          // Sent as a header, not in the URL, so it stays out of request logs.
+          "x-goog-api-key": apiKey,
+        },
+        body: payload,
+      });
+    } catch (e) {
+      console.error("Gemini request failed:", e?.message);
+      return json(502, { error: "Could not reach the mood AI." });
+    }
+    // Only a missing model moves on to the next one.
+    if (upstream.status !== 404) break;
+    console.error("Gemini model not found:", name);
+  }
   if (!upstream.ok) {
     const info = await describeGeminiError(upstream);
     console.error("Gemini returned status", info.code, info.status || "-", info.reason || "-");
@@ -160,7 +174,13 @@ export async function handleAnalyzeMood(request, { apiKey, model, fetchImpl = fe
 
   try {
     const data = await upstream.json();
-    const reply = data?.candidates?.[0]?.content?.parts?.[0]?.text || "";
+    // Newer models can split the answer into several parts; skip any
+    // "thought" parts and join the rest.
+    const parts = data?.candidates?.[0]?.content?.parts || [];
+    const reply = parts
+      .filter((p) => typeof p?.text === "string" && !p.thought)
+      .map((p) => p.text)
+      .join("");
     const clean = reply.replace(/```json|```/g, "").trim();
     return json(200, cleanMoodResult(JSON.parse(clean)));
   } catch {

@@ -146,3 +146,26 @@ test("asks Gemini for JSON and uses GEMINI_MODEL when set", async () => {
   assert.equal(sent.generationConfig.responseMimeType, "application/json");
   assert.match(sent.contents[0].parts[1].text, /any angle/);
 });
+
+test("moves to the next model when Google says a model is not found", async () => {
+  const urls = [];
+  const fetchImpl = async (u) => {
+    urls.push(u);
+    if (urls.length === 1) return new Response(JSON.stringify({ error: { code: 404, status: "NOT_FOUND" } }), { status: 404 });
+    return new Response(JSON.stringify({ candidates: [{ content: { parts: [{ text: "x", thought: true }, { text: '{"mood":"sad"}' }] } }] }));
+  };
+  const orig = console.error;
+  console.error = () => {};
+  try {
+    const res = await handleAnalyzeMood(
+      new Request("http://x/api/analyze-mood", { method: "POST", body: JSON.stringify({ image: "QUJD" }) }),
+      { apiKey: "k", fetchImpl },
+    );
+    assert.equal(res.status, 200);
+    assert.equal((await res.json()).mood, "sad");
+    assert.match(urls[0], /gemini-flash-latest/);
+    assert.match(urls[1], /gemini-3\.8-flash/);
+  } finally {
+    console.error = orig;
+  }
+});
