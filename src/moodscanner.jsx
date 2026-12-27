@@ -18,8 +18,10 @@ import StickerTray from "./StickerTray";
 import MemeMatch from "./MemeMatch";
 import Mascot from "./Mascot";
 import MemeMarquee from "./MemeMarquee";
+import CompareSection from "./CompareSection";
+import Doodle from "./Doodle";
 import { captionSticker, emojiSticker, VIBE_CAPTIONS, LABEL_COLORS } from "./stickers";
-import { composeImage } from "./exportImage";
+import { composeImage, saveFile } from "./exportImage";
 
 const OUT_W = 1280;
 const OUT_H = 960;
@@ -314,12 +316,7 @@ function MoodScannerApp() {
   const download = async () => {
     const file = await buildFile();
     if (!file) return;
-    const url = URL.createObjectURL(file);
-    const link = document.createElement("a");
-    link.download = file.name;
-    link.href = url;
-    link.click();
-    setTimeout(() => URL.revokeObjectURL(url), 1000);
+    saveFile(file, file.name);
   };
 
   const share = async () => {
@@ -359,9 +356,15 @@ function MoodScannerApp() {
         transition={{ ...spring.soft, delay: 0.1 }}
       >
         <div className="brand">
-          <span className="brand-mark" aria-hidden="true" />
-          Mood Scanner
+          Mood Scanner<span className="brand-star">*</span>
         </div>
+        {phase === "edit" && (
+          <nav className="topnav" aria-label="Sections">
+            <a href="#booth">Photo</a>
+            <a href="#compare">Compare</a>
+            <a href="#save">Save</a>
+          </nav>
+        )}
         <AnimatePresence>
           {phase !== "off" && (
             <motion.div
@@ -381,9 +384,32 @@ function MoodScannerApp() {
         </AnimatePresence>
       </motion.header>
 
+      <section className="hero" aria-label="Mood Scanner">
+        <motion.h1
+          className="hero-title"
+          initial={{ opacity: 0, y: 30 }}
+          animate={{ opacity: 1, y: 0 }}
+          transition={{ ...spring.soft, delay: 0.15 }}
+        >
+          <span>Read your mood.</span>
+          <span className="hero-line-2">
+            Find your <span className="circled">meme<Doodle kind="circle" className="hero-circle" delay={0.8} /></span>
+          </span>
+        </motion.h1>
+        <motion.p
+          className="hero-note hand"
+          initial={{ opacity: 0, rotate: -6 }}
+          animate={{ opacity: 1, rotate: -4 }}
+          transition={{ delay: 1.2 }}
+        >
+          snap a pic, see which meme you are, then stick it on
+          <Doodle kind="arrow" className="hero-arrow" delay={1.4} />
+        </motion.p>
+      </section>
+
       <MemeMarquee />
 
-      <main className="workspace">
+      <main className="workspace" id="booth">
         <section className="booth" aria-label="Photo" onPointerMove={tilt} onPointerLeave={untilt}>
           <motion.div
             className="print"
@@ -419,13 +445,13 @@ function MoodScannerApp() {
               <AnimatePresence initial={false}>
                 {phase === "off" && (
                   <motion.div key="off" className="photo-layer photo-empty" {...layer}>
-                    <motion.h1
+                    <motion.h2
                       initial={{ opacity: 0, y: 18 }}
                       animate={{ opacity: 1, y: 0 }}
                       transition={{ ...spring.soft, delay: 0.45 }}
                     >
-                      Snap a pic. Get your mood. Meme it.
-                    </motion.h1>
+                      Take a photo to start
+                    </motion.h2>
                     <motion.p
                       initial={{ opacity: 0, y: 12 }}
                       animate={{ opacity: 1, y: 0 }}
@@ -552,36 +578,23 @@ function MoodScannerApp() {
                   Take photo
                 </motion.button>
               )}
-              {phase === "edit" &&
-                [
-                  { id: "dl", el: (
-                    <button type="button" className="btn btn-primary" onClick={download} disabled={saving}>
-                      {saving ? "Saving…" : "Download picture"}
-                    </button>
-                  ) },
-                  shareable && { id: "share", el: (
-                    <button type="button" className="btn btn-ghost" onClick={share} disabled={saving}>
-                      Share
-                    </button>
-                  ) },
-                  { id: "retake", el: (
-                    <button type="button" className="btn btn-ghost" onClick={retake}>
-                      Retake
-                    </button>
-                  ) },
-                ]
-                  .filter(Boolean)
-                  .map((b, i) => (
-                    <motion.div
-                      key={b.id}
-                      initial={{ opacity: 0, y: 12 }}
-                      animate={{ opacity: 1, y: 0 }}
-                      exit={{ opacity: 0 }}
-                      transition={{ ...spring.snappy, delay: 0.35 + i * 0.06 }}
-                    >
-                      {b.el}
-                    </motion.div>
-                  ))}
+              {phase === "edit" && (
+                <motion.div
+                  key="retake"
+                  className="booth-edit-actions"
+                  initial={{ opacity: 0, y: 12 }}
+                  animate={{ opacity: 1, y: 0 }}
+                  exit={{ opacity: 0 }}
+                  transition={{ ...spring.snappy, delay: 0.35 }}
+                >
+                  <button type="button" className="btn btn-ghost" onClick={retake}>
+                    Retake
+                  </button>
+                  <a className="link" href="#save">
+                    Done? Download at the end
+                  </a>
+                </motion.div>
+              )}
             </AnimatePresence>
           </div>
 
@@ -624,7 +637,7 @@ function MoodScannerApp() {
             pose={phase === "edit" ? moodData?.mood : phase === "off" ? "idle" : phase}
             line={
               phase === "edit" && moodData
-                ? `Very “${moodData.moodLabel}”. Your closest memes are below the photo.`
+                ? `Very “${moodData.moodLabel}”. Scroll down for you vs the meme.`
                 : undefined
             }
           />
@@ -706,7 +719,33 @@ function MoodScannerApp() {
             exit={{ opacity: 0, y: 20 }}
             transition={{ ...spring.soft, delay: 0.3 }}
           >
+            <div id="compare">
+              <CompareSection moodData={moodData} photo={photo} onAdd={addSticker} onError={setError} />
+            </div>
             <MemeMatch moodData={moodData} onAdd={addSticker} />
+            <section className="save band band-sky" id="save" aria-labelledby="save-title">
+              <div>
+                <h2 id="save-title">Save your meme</h2>
+                <p className="hand">your photo, your stickers, your mood. all yours.</p>
+              </div>
+              <div className="save-actions">
+                <button type="button" className="btn btn-primary btn-big" onClick={download} disabled={saving}>
+                  {saving ? "Saving…" : "Download picture"}
+                </button>
+                {shareable && (
+                  <button type="button" className="btn btn-ghost" onClick={share} disabled={saving}>
+                    Share
+                  </button>
+                )}
+                <button type="button" className="btn btn-ghost" onClick={retake}>
+                  Take another
+                </button>
+              </div>
+              <p className="save-note">
+                The picture saves as a PNG with every sticker where you put it. The side-by-side with your closest meme
+                downloads from the compare section above.
+              </p>
+            </section>
           </motion.div>
         )}
       </AnimatePresence>

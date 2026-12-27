@@ -77,3 +77,38 @@ export function matchMemes(moodData, count = 6) {
     .sort((a, b) => b.score - a.score || a.name.localeCompare(b.name))
     .slice(0, count);
 }
+
+// Plain words for each cue, used to explain a match.
+export const CUE_LABELS = {
+  happy: "a happy face",
+  laughing: "laughing",
+  sad: "a sad face",
+  crying: "crying",
+  angry: "an angry face",
+  shocked: "wide-eyed shock",
+  smug: "a smug grin",
+  side_eye: "side-eye",
+  unimpressed: "an unimpressed look",
+  disgusted: "disgust",
+  confused: "confusion",
+  nervous: "nerves",
+  excited: "excitement",
+  squint: "a squint",
+  eyebrow_raise: "a raised eyebrow",
+  thinking: "a thinking look",
+  hand_over_mouth: "a hand over the mouth",
+  pointing: "a pointing finger",
+  ok_gesture: "an ok sign",
+  fist_bite: "a fist bite",
+};
+
+// Why a meme matched: the cues that count most for it, strongest first,
+// with how strongly the photo shows each one (0-10).
+export function matchReasons(meme, moodData, max = 3) {
+  const scores = expressionScores(moodData);
+  return Object.entries(meme.w)
+    .map(([key, w]) => ({ key, label: CUE_LABELS[key] || key, you: Number(scores[key]) || 0, weight: w, part: w * (Number(scores[key]) || 0) }))
+    .filter((r) => r.you > 0)
+    .sort((a, b) => b.part - a.part)
+    .slice(0, max);
+}

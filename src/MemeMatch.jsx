@@ -79,10 +79,9 @@ export default function MemeMatch({ moodData, onAdd }) {
   return (
     <section className="meme-match" aria-labelledby="meme-match-title">
       <div className="meme-head">
-        <h2 id="meme-match-title">Closest memes to your expression</h2>
+        <h2 id="meme-match-title">More close memes</h2>
         <p>
-          Matched on what your face and hands are doing, like shock, a smug grin or a pointing finger. Tap one to put it on
-          your photo.
+          Ranked by how closely each meme's expression matches yours. Tap one to put it on your photo.
         </p>
       </div>
       <div className="meme-grid">

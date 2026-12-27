@@ -16,9 +16,11 @@ This is a fun and interactive web app that uses your camera to detect your mood 
   are doing (shock, smug grin, side-eye, pointing, ok gesture and more), and
   the app ranks famous reaction memes by how well they match, loaded live
   from GIPHY, one tap to put on the photo
-* Funky white "sticker book" design: bold outlines, bright colours, a
-  scrolling meme strip, frosted panels, layered animation and an animated
-  stick-figure buddy; the full design system is in [DESIGN.md](DESIGN.md)
+* "You vs the meme": your photo next to the closest meme, with the match
+  score and the reasons it matched, downloadable as one picture
+* Collage design: huge condensed headlines, scribbles that draw themselves,
+  torn-paper bands, taped photos, a card grid and an animated stick-figure
+  buddy; the full design system is in [DESIGN.md](DESIGN.md)
 * Drag stickers to move them, drag the yellow dot to resize or turn them
 * Download the finished picture, or share it on phones that support sharing
 

@@ -28,3 +28,13 @@ test("no expression scores falls back to the mood", () => {
   assert.ok(top.some((m) => m.id === "sad-pablo" || m.id === "crying-jordan"));
   assert.equal(matchScore(MEMES[0], {}), 0);
 });
+
+test("match reasons name the cues that drove the match", async () => {
+  const { matchReasons, CUE_LABELS } = await import("../src/memes.js");
+  const meme = MEMES.find((m) => m.id === "deadpool-mouth");
+  const r = matchReasons(meme, { expressions: { hand_over_mouth: 9, shocked: 7, happy: 3 } });
+  assert.deepEqual(r.map((x) => x.key), ["hand_over_mouth", "shocked"]);
+  assert.equal(r[0].label, "a hand over the mouth");
+  assert.equal(r[0].you, 9);
+  for (const k of Object.keys(CUE_LABELS)) assert.ok(typeof CUE_LABELS[k] === "string");
+});

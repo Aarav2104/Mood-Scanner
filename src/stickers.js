@@ -11,7 +11,7 @@ function svgUrl(svg) {
 
 // Classic meme caption: white Impact letters with a black outline.
 // textLength squeezes the line to fit, so long captions never spill out.
-export function captionSticker(text, { style = "classic", bg = "#FFD23F", fg } = {}) {
+export function captionSticker(text, { style = "classic", bg = "#D8F26A", fg } = {}) {
   const ink = fg || (DARK_LABELS.includes(bg) ? "#FFFFFF" : "#000000");
   const label = String(text).trim().slice(0, 32) || "Mood";
   const fontSize = 64;
@@ -78,9 +78,9 @@ export const MOOD_EMOJI = {
   disgusted: ["🤢", "🙅", "🧂", "🚫", "😒", "🤮"],
 };
 
-// Sticker-book label colours from DESIGN.md: sun, pink, mint, blue, tomato.
-export const LABEL_COLORS = ["#FFD23F", "#FF8AD8", "#5EE6B0", "#3A5BFF", "#FF5A36"];
-const DARK_LABELS = ["#3A5BFF"];
+// Collage label colours from DESIGN.md: lime, pink, sky, orange, white.
+export const LABEL_COLORS = ["#D8F26A", "#F7A8C4", "#A9C8EC", "#FF5B1F", "#FFFFFF"];
+const DARK_LABELS = [];
 
 export function suggestionsFor(moodData) {
   const mood = MOOD_CAPTIONS[moodData?.mood] ? moodData.mood : "neutral";
