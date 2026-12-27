@@ -1,733 +1,740 @@
-import { useState, useRef, useEffect, useCallback } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
+import {
+  AnimatePresence,
+  MotionConfig,
+  animate,
+  motion,
+  useMotionValue,
+  useTransform,
+} from "motion/react";
+import "./design/tokens.css";
+import "./moodscanner.css";
+import { ease, spring } from "./design/motion";
+import StickerStage from "./StickerStage";
+import StickerTray from "./StickerTray";
+import MatchList from "./MatchList";
+import CompareSection from "./CompareSection";
+import Doodle from "./Doodle";
+import { captionSticker, emojiSticker, VIBE_CAPTIONS } from "./stickers";
+import { MEMES, matchMemes } from "./memes";
+import { composeImage, saveFile } from "./exportImage";
 
-const MEME_TEMPLATES = [
-  { id: "drake", name: "Drake Approve", emoji: "🤌", color: "#FFD700" },
-  { id: "npc", name: "NPC Mode", emoji: "🤖", color: "#00FF88" },
-  { id: "sigma", name: "Sigma Grindset", emoji: "😤", color: "#8B5CF6" },
-  { id: "this-is-fine", name: "This Is Fine", emoji: "🔥", color: "#FF6B35" },
-  { id: "distracted", name: "Distracted", emoji: "👀", color: "#F43F5E" },
-  { id: "gigachad", name: "GigaChad", emoji: "💪", color: "#06B6D4" },
-  { id: "crying-cat", name: "Crying Cat", emoji: "😭", color: "#6366F1" },
-  { id: "stonks", name: "Stonks Only Up", emoji: "📈", color: "#10B981" },
+const OUT_W = 1280;
+// The mood AI only needs a small copy, which uploads and reads much faster.
+const AI_W = 512;
+// Stop waiting a little after the server's own 40-second limit.
+const AI_TIMEOUT_MS = 50_000;
+
+// Make a small JPEG copy of a photo for the mood AI.
+function shrinkForAI(dataURL) {
+  return new Promise((resolve) => {
+    // If the copy can't be made quickly, send the photo as it is.
+    const fallback = setTimeout(() => resolve(dataURL), 3000);
+    const done = (v) => {
+      clearTimeout(fallback);
+      resolve(v);
+    };
+    const img = new Image();
+    img.onload = () => {
+      if (img.naturalWidth <= AI_W) return done(dataURL);
+      const canvas = document.createElement("canvas");
+      canvas.width = AI_W;
+      canvas.height = Math.round((AI_W * img.naturalHeight) / img.naturalWidth);
+      canvas.getContext("2d").drawImage(img, 0, 0, canvas.width, canvas.height);
+      done(canvas.toDataURL("image/jpeg", 0.8));
+    };
+    img.onerror = () => done(dataURL);
+    img.src = dataURL;
+  });
+}
+
+// Where new stickers land, in turn: the corners and edges, away from the
+// middle of the photo where a face usually is.
+const SLOTS = [
+  { x: 0.18, y: 0.18 },
+  { x: 0.82, y: 0.18 },
+  { x: 0.18, y: 0.8 },
+  { x: 0.82, y: 0.8 },
+  { x: 0.5, y: 0.12 },
+  { x: 0.5, y: 0.9 },
 ];
+const DEFAULT_WIDTH = { caption: 0.42, emoji: 0.17, giphy: 0.26 };
 
-const MOOD_PALETTES = {
-  happy: { bg: "from-yellow-100 to-amber-50", glow: "#FCD34D" },
-  sad: { bg: "from-blue-100 to-indigo-50", glow: "#93C5FD" },
-  angry: { bg: "from-red-100 to-rose-50", glow: "#FCA5A5" },
-  surprised: { bg: "from-purple-100 to-violet-50", glow: "#C4B5FD" },
-  neutral: { bg: "from-gray-100 to-slate-50", glow: "#CBD5E1" },
-  fearful: { bg: "from-orange-100 to-amber-50", glow: "#FDBA74" },
-  disgusted: { bg: "from-green-100 to-emerald-50", glow: "#86EFAC" },
+let nextId = 1;
+const place = (sticker, slot, extra = {}) => ({
+  ...sticker,
+  id: nextId++,
+  x: slot.x,
+  y: slot.y,
+  w: DEFAULT_WIDTH[sticker.kind] || 0.25,
+  rot: 0,
+  ...extra,
+});
+
+function canShareFiles() {
+  try {
+    return Boolean(
+      navigator.canShare && navigator.canShare({ files: [new File([""], "mood.png", { type: "image/png" })] }),
+    );
+  } catch {
+    return false;
+  }
+}
+
+
+const layer = {
+  initial: { opacity: 0, scale: 1.04, filter: "blur(12px)" },
+  animate: { opacity: 1, scale: 1, filter: "blur(0px)", transition: { duration: 0.52, ease: ease.out } },
+  exit: { opacity: 0, transition: { duration: 0.28 } },
 };
 
-export default function MoodScanner() {
-  const videoRef = useRef(null);
-  const canvasRef = useRef(null);
-  const stickerCanvasRef = useRef(null);
-  const streamRef = useRef(null);
-
-  const [phase, setPhase] = useState("idle"); // idle | scanning | result | sticker
-  const [cameraOn, setCameraOn] = useState(false);
-  const [capturedImage, setCapturedImage] = useState(null);
-  const [moodData, setMoodData] = useState(null);
-  const [selectedMeme, setSelectedMeme] = useState(null);
-  const [stickerReady, setStickerReady] = useState(false);
-  const [scanProgress, setScanProgress] = useState(0);
-  const [particles, setParticles] = useState([]);
-  const [error, setError] = useState(null);
-  const [loading, setLoading] = useState(false);
-
-  // Generate floating particles
+function CountUp({ to }) {
+  const value = useMotionValue(0);
+  const shown = useTransform(value, (v) => Math.round(v));
   useEffect(() => {
-    const pts = Array.from({ length: 18 }, (_, i) => ({
-      id: i,
-      x: Math.random() * 100,
-      y: Math.random() * 100,
-      size: Math.random() * 6 + 2,
-      delay: Math.random() * 5,
-      duration: Math.random() * 8 + 6,
-      opacity: Math.random() * 0.15 + 0.05,
-    }));
-    setParticles(pts);
-  }, []);
+    const controls = animate(value, to, { duration: 0.9, ease: ease.out });
+    return () => controls.stop();
+  }, [to, value]);
+  return <motion.span>{shown}</motion.span>;
+}
 
-  const startCamera = async () => {
-    try {
-      setError(null);
-      const stream = await navigator.mediaDevices.getUserMedia({
-        video: { width: 640, height: 480, facingMode: "user" },
-      });
-      streamRef.current = stream;
-      setCameraOn(true);
-      setPhase("idle");
-    } catch (e) {
-      setError("Camera access denied. Please allow camera permissions.");
-    }
+function Words({ text, delay = 0 }) {
+  return String(text)
+    .split(" ")
+    .map((w, i) => (
+      <motion.span
+        key={`${w}-${i}`}
+        className="word"
+        initial={{ opacity: 0, y: "0.6em", rotate: -4 }}
+        animate={{ opacity: 1, y: 0, rotate: 0 }}
+        transition={{ ...spring.soft, delay: delay + i * 0.07 }}
+      >
+        {w}{" "}
+      </motion.span>
+    ));
+}
+
+function ScanOverlay() {
+  const dots = Array.from({ length: 7 * 9 }, (_, i) => ({ r: Math.floor(i / 9), c: i % 9 }));
+  return (
+    <div className="scan" aria-hidden="true">
+      <div className="scan-grid">
+        {dots.map(({ r, c }) => (
+          <motion.span
+            key={`${r}-${c}`}
+            animate={{ opacity: [0.1, 0.9, 0.1], scale: [0.6, 1, 0.6] }}
+            transition={{ duration: 1.6, repeat: Infinity, delay: (r + c) * 0.06, ease: "easeInOut" }}
+          />
+        ))}
+      </div>
+      <motion.div
+        className="scan-beam"
+        initial={{ top: "-12%" }}
+        animate={{ top: ["-12%", "100%"] }}
+        transition={{ duration: 1.5, repeat: Infinity, repeatType: "mirror", ease: ease.inOut }}
+      />
+      {["tl", "tr", "bl", "br"].map((k) => (
+        <motion.span
+          key={k}
+          className={`bracket bracket-${k}`}
+          animate={{ scale: [1, 1.12, 1], opacity: [0.7, 1, 0.7] }}
+          transition={{ duration: 1.2, repeat: Infinity, ease: "easeInOut" }}
+        />
+      ))}
+    </div>
+  );
+}
+
+// A round sticker with text running around its edge, slowly turning.
+function SpinBadge() {
+  const text = "read your vibe * find your meme * ";
+  return (
+    <motion.svg
+      className="spin-badge"
+      viewBox="0 0 200 200"
+      aria-hidden="true"
+      animate={{ rotate: 360 }}
+      transition={{ duration: 18, repeat: Infinity, ease: "linear" }}
+    >
+      <defs>
+        <path id="badge-ring" d="M100 100m-74 0a74 74 0 1 1 148 0a74 74 0 1 1 -148 0" />
+      </defs>
+      <circle cx="100" cy="100" r="96" />
+      <text>
+        <textPath href="#badge-ring" startOffset="0">
+          {text.repeat(2).toUpperCase()}
+        </textPath>
+      </text>
+      <path className="spin-badge-x" d="M70 70l60 60M130 70l-60 60" />
+    </motion.svg>
+  );
+}
+
+const MOOD_SWATCHES = [
+  ["happy", "#FFD27A"],
+  ["sad", "#9EC3EA"],
+  ["angry", "#FF5A1F"],
+  ["surprised", "#D6EE6A"],
+  ["neutral", "#E6E1D8"],
+  ["fearful", "#C9B6F2"],
+  ["disgusted", "#9ED9B0"],
+];
+
+const card = (i) => ({
+  initial: { opacity: 0, y: 26, scale: 0.97 },
+  animate: { opacity: 1, y: 0, scale: 1, transition: { ...spring.soft, delay: 0.1 + i * 0.07 } },
+});
+
+export default function MoodScanner() {
+  return (
+    <MotionConfig reducedMotion="user">
+      <MoodScannerApp />
+    </MotionConfig>
+  );
+}
+
+function MoodScannerApp() {
+  const videoRef = useRef(null);
+  const streamRef = useRef(null);
+  const slotRef = useRef(0);
+  const fileRef = useRef(null);
+
+  const [phase, setPhase] = useState("off"); // off | live | scanning | failed | edit
+  const [failure, setFailure] = useState(null);
+  const [photo, setPhoto] = useState(null);
+  const [moodData, setMoodData] = useState(null);
+  const [stickers, setStickers] = useState([]);
+  const [selectedId, setSelectedId] = useState(null);
+  const [error, setError] = useState(null);
+  const [notice, setNotice] = useState(null);
+  const [saving, setSaving] = useState(false);
+  const [shareable] = useState(canShareFiles);
+  const [flash, setFlash] = useState(0);
+
+  const stopStream = () => {
+    streamRef.current?.getTracks().forEach((t) => t.stop());
+    streamRef.current = null;
   };
 
-  // Attach stream to video element after it mounts
+  useEffect(() => stopStream, []);
+
   useEffect(() => {
-    if (cameraOn && videoRef.current && streamRef.current) {
+    if (phase === "live" && videoRef.current && streamRef.current) {
       videoRef.current.srcObject = streamRef.current;
       videoRef.current.play().catch(() => {});
     }
-  }, [cameraOn]);
+  }, [phase]);
 
-  const stopCamera = () => {
-    if (streamRef.current) {
-      streamRef.current.getTracks().forEach((t) => t.stop());
-      streamRef.current = null;
+  const startCamera = async () => {
+    setError(null);
+    try {
+      if (!streamRef.current) {
+        streamRef.current = await navigator.mediaDevices.getUserMedia({
+          video: { width: { ideal: 1280 }, height: { ideal: 960 }, facingMode: "user" },
+        });
+      }
+      setPhase("live");
+    } catch {
+      setError("The camera is blocked. Allow camera access for this site in your browser settings, or upload a photo instead.");
     }
-    setCameraOn(false);
-    setPhase("idle");
-    setCapturedImage(null);
-    setMoodData(null);
-    setSelectedMeme(null);
-    setStickerReady(false);
   };
 
-  const scanFace = useCallback(async () => {
-    if (!videoRef.current || !canvasRef.current) return;
+  const reset = () => {
+    setPhoto(null);
+    setMoodData(null);
+    setStickers([]);
+    setSelectedId(null);
+    setNotice(null);
+    setFailure(null);
+  };
+
+  const turnOff = () => {
+    stopStream();
+    reset();
+    setPhase("off");
+  };
+
+  const retake = () => {
+    reset();
+    if (streamRef.current) setPhase("live");
+    else setPhase("off");
+  };
+
+  // Send the photo to the server function and set up the editor.
+  const analyze = useCallback(async (dataURL) => {
+    setPhoto(dataURL);
+    setFailure(null);
     setPhase("scanning");
-    setScanProgress(0);
-
-    const canvas = canvasRef.current;
-    canvas.width = 640;
-    canvas.height = 480;
-    const ctx = canvas.getContext("2d");
-    ctx.drawImage(videoRef.current, 0, 0, 640, 480);
-    const dataURL = canvas.toDataURL("image/jpeg", 0.85);
-    setCapturedImage(dataURL);
-
-    // Animate scan progress
-    let prog = 0;
-    const interval = setInterval(() => {
-      prog += 2;
-      setScanProgress(Math.min(prog, 95));
-      if (prog >= 95) clearInterval(interval);
-    }, 40);
-
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), AI_TIMEOUT_MS);
     try {
-      setLoading(true);
-      const base64 = dataURL.split(",")[1];
-      console.log("API KEY:", import.meta.env.VITE_GEMINI_API_KEY);
-      const GEMINI_API_KEY = import.meta.env.VITE_GEMINI_API_KEY;
-      const response = await fetch(
-        `https://generativelanguage.googleapis.com/v1beta/models/gemini-2.5-flash:generateContent?key=${GEMINI_API_KEY}`,
-        {
-          method: "POST",
-          headers: { "Content-Type": "application/json" },
-          body: JSON.stringify({
-            contents: [
-              {
-                parts: [
-                  { inline_data: { mime_type: "image/jpeg", data: base64 } },
-                  {
-                    text: `Analyze this person's facial expression and mood. Respond ONLY with valid JSON, no markdown or extra text:
-{
-  "mood": "happy|sad|angry|surprised|neutral|fearful|disgusted",
-  "emoji": "single most fitting emoji",
-  "moodLabel": "catchy 2-3 word mood description",
-  "intensity": 1-10,
-  "description": "one playful sentence about their vibe",
-  "recommendedMeme": "one of: drake|npc|sigma|this-is-fine|distracted|gigachad|crying-cat|stonks",
-  "memeReason": "one witty sentence why this meme fits"
-}`,
-                  },
-                ],
-              },
-            ],
-          }),
-        }
-      );
+      const small = await shrinkForAI(dataURL);
+      // The Gemini call runs on the server (api/analyze-mood.js), so the API key
+      // never reaches the browser.
+      const response = await fetch("/api/analyze-mood", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ image: small.split(",")[1] }),
+        signal: controller.signal,
+      });
+      const result = await response.json().catch(() => ({}));
+      if (!response.ok) {
+        const err = new Error(result.error || "Mood analysis failed");
+        err.kind = result.kind;
+        throw err;
+      }
 
-      clearInterval(interval);
-      setScanProgress(100);
-
-      const data = await response.json();
-      const text = data.candidates?.[0]?.content?.parts?.[0]?.text || "";
-      const clean = text.replace(/```json|```/g, "").trim();
-      const parsed = JSON.parse(clean);
-
-      setMoodData(parsed);
-      const recMeme = MEME_TEMPLATES.find((m) => m.id === parsed.recommendedMeme) || MEME_TEMPLATES[0];
-      setSelectedMeme(recMeme);
-
-      setTimeout(() => setPhase("result"), 500);
+      setMoodData(result);
+      // Start the photo off with the AI's caption along the bottom and the
+      // mood emoji in a corner. Both can be moved or removed.
+      const caption = VIBE_CAPTIONS[result.recommendedMeme] || result.moodLabel;
+      setStickers([
+        place(captionSticker(caption), { x: 0.5, y: 0.87 }, { w: 0.56 }),
+        place(emojiSticker(result.emoji), SLOTS[1], { rot: 8 }),
+      ]);
+      slotRef.current = 2;
+      setSelectedId(null);
+      setPhase("edit");
     } catch (e) {
-      clearInterval(interval);
-      setError("Mood analysis failed. Please try again.");
-      setPhase("idle");
+      // Keep the photo on screen so it's clear the photo was taken and sent;
+      // only the mood reading failed.
+      setPhase("failed");
+      setFailure({
+        kind: e.name === "AbortError" ? "timeout" : e.kind || "network",
+        message:
+          e.name === "AbortError"
+            ? "The mood reading took too long. Try again."
+            : e.message && e.message !== "Mood analysis failed" && e.name !== "TypeError"
+              ? e.message
+              : "The mood reading didn't reach the server. Check your connection and try again.",
+      });
     } finally {
-      setLoading(false);
+      clearTimeout(timer);
     }
   }, []);
 
-  const generateSticker = useCallback(() => {
-  if (!capturedImage || !selectedMeme) {
-    console.log("❌ Missing data");
-    return;
-  }
-
-  // Step 1: switch UI first (this creates the canvas)
-  setPhase("sticker");
-
-  // Step 2: wait for canvas to render, then draw
-  setTimeout(() => {
-    const canvas = stickerCanvasRef.current;
-    if (!canvas) {
-      console.log("❌ Canvas not ready");
-      return;
+  // Crop to 4:3 from the middle, optionally mirrored, and return a JPEG.
+  const toPhoto = (source, sw0, sh0, mirror) => {
+    let sx = 0, sy = 0, sw = sw0, sh = sh0;
+    if (sw0 / sh0 > 4 / 3) {
+      sw = sh0 * (4 / 3);
+      sx = (sw0 - sw) / 2;
+    } else {
+      sh = sw0 * (3 / 4);
+      sy = (sh0 - sh) / 2;
     }
-
+    const canvas = document.createElement("canvas");
+    canvas.width = Math.min(OUT_W, Math.round(sw));
+    canvas.height = Math.round(canvas.width * 0.75);
     const ctx = canvas.getContext("2d");
-    canvas.width = 400;
-    canvas.height = 480;
-
-    const img = new Image();
-    img.onload = () => {
-      // Draw face
-      ctx.drawImage(img, 0, 0, 400, 380);
-
-      // Meme bar
-      ctx.fillStyle = selectedMeme.color;
-      ctx.fillRect(0, 350, 400, 130);
-
-      // Emoji
-      ctx.font = "60px serif";
-      ctx.textAlign = "center";
-      ctx.fillText(selectedMeme.emoji, 200, 415);
-
-      console.log("✅ Sticker generated");
-    };
-
-    img.src = capturedImage;
-  }, 100);
-
-}, [capturedImage, selectedMeme]);
-
-  const downloadSticker = () => {
-    if (!stickerCanvasRef.current) return;
-    const link = document.createElement("a");
-    link.download = "moodsticker.png";
-    link.href = stickerCanvasRef.current.toDataURL("image/png");
-    link.click();
+    if (mirror) {
+      ctx.translate(canvas.width, 0);
+      ctx.scale(-1, 1);
+    }
+    ctx.drawImage(source, sx, sy, sw, sh, 0, 0, canvas.width, canvas.height);
+    return canvas.toDataURL("image/jpeg", 0.85);
   };
 
-  const palette = moodData ? MOOD_PALETTES[moodData.mood] || MOOD_PALETTES.neutral : MOOD_PALETTES.neutral;
+  const takePhoto = () => {
+    const video = videoRef.current;
+    if (!video || !video.videoWidth) return;
+    setError(null);
+    setFlash((n) => n + 1);
+    // Mirrored, so the photo matches the preview you posed in.
+    analyze(toPhoto(video, video.videoWidth, video.videoHeight, true));
+  };
+
+  const uploadPhoto = (e) => {
+    const file = e.target.files?.[0];
+    e.target.value = "";
+    if (!file) return;
+    if (!file.type.startsWith("image/")) {
+      setError("That file isn't a picture. Choose a JPG or PNG photo.");
+      return;
+    }
+    setError(null);
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      URL.revokeObjectURL(url);
+      analyze(toPhoto(img, img.naturalWidth, img.naturalHeight, false));
+    };
+    img.onerror = () => {
+      URL.revokeObjectURL(url);
+      setError("That picture couldn't be opened. Try another photo.");
+    };
+    img.src = url;
+  };
+
+  const addSticker = (sticker) => {
+    const slot = SLOTS[slotRef.current % SLOTS.length];
+    slotRef.current += 1;
+    const placed = place(sticker, slot, { rot: (slotRef.current % 3) * 6 - 6 });
+    setStickers((list) => [...list, placed]);
+    setSelectedId(placed.id);
+    document.getElementById("scan")?.scrollIntoView({ block: "start" });
+  };
+
+  const changeSticker = (id, patch) =>
+    setStickers((list) => list.map((s) => (s.id === id ? { ...s, ...patch } : s)));
+
+  const removeSticker = (id) => {
+    setStickers((list) => list.filter((s) => s.id !== id));
+    setSelectedId(null);
+  };
+
+  const buildFile = async () => {
+    setSaving(true);
+    setNotice(null);
+    try {
+      const { blob, skipped } = await composeImage({ photo, stickers, moodData });
+      if (!blob) {
+        setError("A meme sticker on this photo can't be saved into the picture. Remove it and try again.");
+        return null;
+      }
+      if (skipped.length) setNotice(`Saved without ${skipped.length} sticker(s) that didn't load: ${skipped.join(", ")}.`);
+      return new File([blob], "mood-sticker.png", { type: "image/png" });
+    } finally {
+      setSaving(false);
+    }
+  };
+
+  const download = async () => {
+    const file = await buildFile();
+    if (file) saveFile(file, file.name);
+  };
+
+  const share = async () => {
+    const file = await buildFile();
+    if (!file) return;
+    try {
+      await navigator.share({ files: [file], title: moodData?.moodLabel || "My mood" });
+    } catch (e) {
+      if (e.name !== "AbortError") setError("Sharing didn't work here. Download the picture instead.");
+    }
+  };
+
+  const best = moodData ? matchMemes(moodData, 1)[0] : null;
+  const edit = phase === "edit" && moodData;
 
   return (
-    <div
-      style={{
-        minHeight: "100vh",
-        background: `linear-gradient(135deg, #f8faff 0%, #eef2ff 30%, #fdf4ff 60%, #f0fdf4 100%)`,
-        fontFamily: "'Cormorant Garamond', 'Georgia', serif",
-        position: "relative",
-        overflow: "hidden",
-      }}
-    >
-      {/* Google Fonts */}
-      <style>{`
-        @import url('https://fonts.googleapis.com/css2?family=Cormorant+Garamond:ital,wght@0,300;0,400;0,600;0,700;1,400&family=Sora:wght@300;400;500;600&display=swap');
-        
-        * { box-sizing: border-box; margin: 0; padding: 0; }
+    <div className="site">
+      <p className="side-text" aria-hidden="true">
+        Mood Scanner © 2026 &nbsp; read your vibe, find your meme
+      </p>
 
-        .glass {
-          background: rgba(255,255,255,0.55);
-          backdrop-filter: blur(24px) saturate(180%);
-          -webkit-backdrop-filter: blur(24px) saturate(180%);
-          border: 1px solid rgba(255,255,255,0.75);
-          box-shadow: 0 8px 40px rgba(120,100,200,0.08), 0 2px 8px rgba(0,0,0,0.04), inset 0 1px 0 rgba(255,255,255,0.9);
-        }
+      <motion.header className="nav" initial={{ opacity: 0, y: -10 }} animate={{ opacity: 1, y: 0 }} transition={spring.soft}>
+        <a className="nav-brand" href="#scan">
+          Mood Scanner<sup>®</sup>
+        </a>
+        <nav aria-label="Sections">
+          <a href="#scan">Scan</a>
+          {edit && <a href="#compare">You vs meme</a>}
+          {edit && <a href="#matches">Matches</a>}
+          {edit && <a href="#stickers">Stickers</a>}
+          <a href="#save">Save</a>
+        </nav>
+        <span className="nav-count">Memes ({MEMES.length})</span>
+      </motion.header>
 
-        .glass-dark {
-          background: rgba(255,255,255,0.35);
-          backdrop-filter: blur(20px);
-          -webkit-backdrop-filter: blur(20px);
-          border: 1px solid rgba(255,255,255,0.6);
-          box-shadow: 0 4px 24px rgba(100,80,180,0.06);
-        }
-
-        .btn-glass {
-          background: rgba(255,255,255,0.7);
-          backdrop-filter: blur(16px);
-          border: 1px solid rgba(255,255,255,0.85);
-          box-shadow: 0 4px 20px rgba(120,100,200,0.12), inset 0 1px 0 rgba(255,255,255,1);
-          cursor: pointer;
-          transition: all 0.3s cubic-bezier(0.34,1.56,0.64,1);
-          font-family: 'Sora', sans-serif;
-        }
-        .btn-glass:hover {
-          transform: translateY(-2px) scale(1.02);
-          box-shadow: 0 8px 32px rgba(120,100,200,0.18), inset 0 1px 0 rgba(255,255,255,1);
-        }
-        .btn-glass:active { transform: scale(0.98); }
-
-        .btn-primary {
-          background: linear-gradient(135deg, rgba(139,92,246,0.85), rgba(99,102,241,0.85));
-          color: white;
-          border: 1px solid rgba(255,255,255,0.4);
-          box-shadow: 0 6px 28px rgba(139,92,246,0.35), inset 0 1px 0 rgba(255,255,255,0.3);
-        }
-        .btn-primary:hover {
-          box-shadow: 0 10px 40px rgba(139,92,246,0.45), inset 0 1px 0 rgba(255,255,255,0.3);
-        }
-
-        .scan-ring {
-          animation: scanRing 2s ease-in-out infinite;
-        }
-        @keyframes scanRing {
-          0%, 100% { opacity: 0.4; transform: scale(1); }
-          50% { opacity: 1; transform: scale(1.05); }
-        }
-
-        .scan-line {
-          animation: scanLine 1.5s ease-in-out infinite;
-        }
-        @keyframes scanLine {
-          0% { top: 0%; opacity: 1; }
-          100% { top: 100%; opacity: 0; }
-        }
-
-        .float-particle {
-          animation: floatUp var(--dur, 8s) var(--delay, 0s) ease-in-out infinite alternate;
-        }
-        @keyframes floatUp {
-          0% { transform: translateY(0) translateX(0) scale(1); opacity: var(--op, 0.08); }
-          100% { transform: translateY(-40px) translateX(20px) scale(1.2); opacity: calc(var(--op, 0.08) * 0.5); }
-        }
-
-        .fade-in { animation: fadeIn 0.6s ease forwards; }
-        @keyframes fadeIn {
-          from { opacity: 0; transform: translateY(16px); }
-          to { opacity: 1; transform: translateY(0); }
-        }
-
-        .pulse-glow {
-          animation: pulseGlow 2.5s ease-in-out infinite;
-        }
-        @keyframes pulseGlow {
-          0%, 100% { box-shadow: 0 0 20px rgba(139,92,246,0.2); }
-          50% { box-shadow: 0 0 50px rgba(139,92,246,0.45); }
-        }
-
-        .emoji-bounce {
-          animation: emojiBounce 0.6s cubic-bezier(0.34,1.56,0.64,1) forwards;
-        }
-        @keyframes emojiBounce {
-          0% { transform: scale(0) rotate(-15deg); opacity: 0; }
-          100% { transform: scale(1) rotate(0); opacity: 1; }
-        }
-
-        .meme-card {
-          transition: all 0.25s cubic-bezier(0.34,1.56,0.64,1);
-          cursor: pointer;
-        }
-        .meme-card:hover { transform: translateY(-4px) scale(1.05); }
-        .meme-card.selected {
-          border-color: rgba(139,92,246,0.6) !important;
-          box-shadow: 0 0 0 3px rgba(139,92,246,0.2), 0 8px 24px rgba(139,92,246,0.15) !important;
-          transform: scale(1.04);
-        }
-
-        .progress-bar {
-          transition: width 0.1s ease;
-        }
-
-        ::-webkit-scrollbar { width: 4px; }
-        ::-webkit-scrollbar-track { background: transparent; }
-        ::-webkit-scrollbar-thumb { background: rgba(139,92,246,0.3); border-radius: 2px; }
-      `}</style>
-
-      {/* Ambient Background Blobs */}
-      <div style={{ position: "fixed", inset: 0, pointerEvents: "none", zIndex: 0 }}>
-        <div style={{
-          position: "absolute", width: 600, height: 600, borderRadius: "50%",
-          background: "radial-gradient(circle, rgba(196,181,253,0.25) 0%, transparent 70%)",
-          top: "-100px", left: "-100px", filter: "blur(40px)"
-        }} />
-        <div style={{
-          position: "absolute", width: 500, height: 500, borderRadius: "50%",
-          background: "radial-gradient(circle, rgba(165,243,252,0.2) 0%, transparent 70%)",
-          bottom: "-50px", right: "-50px", filter: "blur(40px)"
-        }} />
-        <div style={{
-          position: "absolute", width: 400, height: 400, borderRadius: "50%",
-          background: "radial-gradient(circle, rgba(253,186,116,0.15) 0%, transparent 70%)",
-          top: "50%", left: "60%", filter: "blur(50px)"
-        }} />
-        {particles.map((p) => (
-          <div key={p.id} className="float-particle" style={{
-            position: "absolute", left: `${p.x}%`, top: `${p.y}%`,
-            width: p.size, height: p.size, borderRadius: "50%",
-            background: "rgba(139,92,246,0.4)",
-            "--op": p.opacity, "--dur": `${p.duration}s`, "--delay": `${p.delay}s`,
-          }} />
-        ))}
-      </div>
-
-      {/* Main Layout */}
-      <div style={{
-        position: "relative", zIndex: 1,
-        maxWidth: 1100, margin: "0 auto",
-        padding: "24px 20px 60px",
-        minHeight: "100vh",
-        display: "flex", flexDirection: "column", alignItems: "center", gap: 32,
-      }}>
-
-        {/* Header */}
-        <header style={{ textAlign: "center", paddingTop: 20 }}>
-          <div className="glass" style={{ display: "inline-flex", alignItems: "center", gap: 10, padding: "8px 20px", borderRadius: 40, marginBottom: 20 }}>
-            <span style={{ fontSize: 18 }}>✦</span>
-            <span style={{ fontFamily: "'Sora', sans-serif", fontSize: 12, letterSpacing: 3, textTransform: "uppercase", color: "#7C3AED", fontWeight: 500 }}>AI Mood Scanner</span>
-            <span style={{ fontSize: 18 }}>✦</span>
+      {/* The scanner: a black frame of cards */}
+      <section className="frame" id="scan" aria-label="Scanner">
+        <motion.div className="card card-head" {...card(0)}>
+          <div>
+            <p className="eyebrow-line">AI mood reading and meme matching</p>
+            <h1 className="brand-big">
+              Mood Scanner<span className="reg">®</span>
+            </h1>
           </div>
-          <h1 style={{
-            fontSize: "clamp(36px, 6vw, 68px)", fontWeight: 300,
-            letterSpacing: "-1px", color: "#1a0533",
-            lineHeight: 1.1, marginBottom: 12,
-          }}>
-            Read Your <em style={{ fontStyle: "italic", color: "#7C3AED" }}>Vibe.</em>
-            <br />Own Your <em style={{ fontStyle: "italic", color: "#6366F1" }}>Meme.</em>
-          </h1>
-          <p style={{
-            fontFamily: "'Sora', sans-serif", fontSize: 15, color: "#6B7280",
-            fontWeight: 300, letterSpacing: 0.3, maxWidth: 420
-          }}>
-            Scan your face · Discover your mood · Become an internet legend
-          </p>
-        </header>
-
-        {/* Main Card */}
-        <div style={{ width: "100%", maxWidth: 860 }}>
-
-          {/* Error Banner */}
-          {error && (
-            <div className="glass fade-in" style={{
-              background: "rgba(254,226,226,0.7)", borderColor: "rgba(252,165,165,0.5)",
-              borderRadius: 16, padding: "14px 20px", marginBottom: 20,
-              fontFamily: "'Sora', sans-serif", fontSize: 14, color: "#991B1B",
-              display: "flex", alignItems: "center", gap: 10
-            }}>
-              <span>⚠️</span> {error}
-              <button onClick={() => setError(null)} style={{ marginLeft: "auto", background: "none", border: "none", cursor: "pointer", color: "#991B1B", fontSize: 18 }}>×</button>
+          <div className="head-pills">
+            <span className={`pill${phase === "live" ? " pill-live" : ""}`}>
+              {phase === "off" ? "Camera off" : phase === "live" ? "Camera on" : phase === "scanning" ? "Reading" : "Photo ready"}
+              <i aria-hidden="true" />
+            </span>
+            <span className="pill pill-count">
+              Memes <b>{MEMES.length}</b>
+            </span>
+          </div>
+          <div className="swatches-strip" aria-label="Mood colours">
+            <div className="swatch-row">
+              {MOOD_SWATCHES.map(([m, c]) => (
+                <span
+                  key={m}
+                  title={m}
+                  style={{ background: c }}
+                  className={moodData?.mood === m ? "is-mood" : ""}
+                />
+              ))}
             </div>
-          )}
+            <span className="swatch-label">
+              Mood<b>match</b>
+            </span>
+          </div>
+        </motion.div>
 
-          {/* Camera + Result Layout */}
-          <div style={{ display: "flex", gap: 24, flexWrap: "wrap", justifyContent: "center" }}>
+        <motion.div className="card card-steps" {...card(1)}>
+          <h2>
+            Snap
+            <br />
+            Read
+            <br />
+            Match <span className="arrow-ne">↗</span>
+          </h2>
+          <ol>
+            <li>
+              <span>01</span> Take a photo or upload one
+            </li>
+            <li>
+              <span>02</span> Gemini reads your expression
+            </li>
+            <li>
+              <span>03</span> See which meme you are
+            </li>
+            <li>
+              <span>04</span> Stick memes on and save
+            </li>
+          </ol>
+        </motion.div>
 
-            {/* Camera Panel */}
-            <div className="glass pulse-glow" style={{
-              borderRadius: 28, overflow: "hidden",
-              flex: "1 1 380px", maxWidth: 460,
-              position: "relative", aspectRatio: "4/3",
-              minHeight: 300,
-            }}>
-              {/* Video Feed */}
-              {cameraOn && (
-                <video ref={videoRef} style={{
-                  width: "100%", height: "100%", objectFit: "cover",
-                  display: phase === "result" || phase === "sticker" ? "none" : "block",
-                  transform: "scaleX(-1)",
-                }} muted playsInline />
+        <motion.div className="card card-main" {...card(2)}>
+          <div className="main-top">
+            <h2 className="main-word">{edit ? "Got it" : phase === "scanning" ? "Reading" : phase === "failed" ? "Hmm" : "Scan"}</h2>
+            <p>{edit ? "Drag the stickers, then scroll for your meme match" : "Read your mood. Find your meme."}</p>
+          </div>
+
+          <div className="viewport">
+            <AnimatePresence initial={false}>
+              {phase === "off" && (
+                <motion.div key="off" className="photo-layer viewport-empty" {...layer}>
+                  <Doodle kind="flower" className="empty-flower" delay={0.6} />
+                  <p className="hand">your face goes here</p>
+                </motion.div>
               )}
-
-              {/* Captured Image */}
-              {capturedImage && (phase === "scanning" || phase === "result" || phase === "sticker") && (
-                <img src={capturedImage} alt="Captured" style={{
-                  width: "100%", height: "100%", objectFit: "cover",
-                  display: "block", transform: "scaleX(-1)",
-                }} />
+              {phase === "live" && (
+                <motion.div key="live" className="photo-layer" {...layer}>
+                  <video ref={videoRef} className="live-video" muted playsInline />
+                  <motion.div
+                    className="face-guide"
+                    aria-hidden="true"
+                    animate={{ scale: [1, 1.03, 1], opacity: [0.6, 1, 0.6] }}
+                    transition={{ duration: 2.4, repeat: Infinity, ease: "easeInOut" }}
+                  />
+                </motion.div>
               )}
-
-              {/* Idle State */}
-              {!cameraOn && (
-                <div style={{
-                  position: "absolute", inset: 0, display: "flex",
-                  flexDirection: "column", alignItems: "center", justifyContent: "center",
-                  gap: 16, padding: 32,
-                }}>
-                  <div style={{ fontSize: 56 }}>📸</div>
-                  <p style={{ fontFamily: "'Sora', sans-serif", fontSize: 14, color: "#6B7280", textAlign: "center" }}>
-                    Enable your camera to start mood scanning
-                  </p>
-                  <button className="btn-glass btn-primary" onClick={startCamera} style={{
-                    padding: "14px 32px", borderRadius: 50, fontSize: 15, fontWeight: 500, border: "none"
-                  }}>
-                    Start Camera ✦
-                  </button>
-                </div>
+              {phase === "scanning" && photo && (
+                <motion.div key="scan" className="photo-layer" {...layer}>
+                  <img className="stage-photo" src={photo} alt="Your photo" />
+                  <ScanOverlay />
+                </motion.div>
               )}
-
-              {/* Scanning Overlay */}
-              {phase === "scanning" && (
-                <div style={{
-                  position: "absolute", inset: 0,
-                  background: "rgba(139,92,246,0.08)",
-                  display: "flex", flexDirection: "column",
-                  alignItems: "center", justifyContent: "center",
-                }}>
-                  {/* Scan rings */}
-                  {[1, 2, 3].map((i) => (
-                    <div key={i} className="scan-ring" style={{
-                      position: "absolute",
-                      width: `${140 + i * 55}px`,
-                      height: `${140 + i * 55}px`,
-                      border: `2px solid rgba(139,92,246,${0.5 - i * 0.12})`,
-                      borderRadius: "50%",
-                      animationDelay: `${i * 0.2}s`,
-                    }} />
-                  ))}
-                  {/* Scan line */}
-                  <div className="scan-line" style={{
-                    position: "absolute", left: "10%", right: "10%", height: 2,
-                    background: "linear-gradient(90deg, transparent, rgba(139,92,246,0.8), transparent)",
-                  }} />
-                  <div style={{
-                    fontFamily: "'Sora', sans-serif",
-                    color: "rgba(139,92,246,0.9)", fontSize: 13, fontWeight: 500,
-                    position: "absolute", bottom: 20, left: 0, right: 0, textAlign: "center"
-                  }}>
-                    Analyzing vibes... {scanProgress}%
-                  </div>
-                </div>
+              {phase === "failed" && photo && (
+                <motion.div key="failed" className="photo-layer" {...layer}>
+                  <img className="stage-photo stage-photo-dim" src={photo} alt="Your photo" />
+                  <motion.div
+                    className="fail-card"
+                    role="alert"
+                    initial={{ y: 16, opacity: 0, rotate: -2 }}
+                    animate={{ y: 0, opacity: 1, rotate: -1 }}
+                    transition={{ type: "spring", stiffness: 320, damping: 24 }}
+                  >
+                    <strong>Your photo is fine. The mood reading didn't come back.</strong>
+                    <span>{failure?.message}</span>
+                  </motion.div>
+                </motion.div>
               )}
-
-              {/* Result Emoji Overlay */}
-              {phase === "result" && moodData && (
-                <div style={{
-                  position: "absolute", bottom: 0, left: 0, right: 0,
-                  padding: 20,
-                  background: "linear-gradient(to top, rgba(0,0,0,0.55), transparent)",
-                  display: "flex", alignItems: "flex-end", justifyContent: "space-between"
-                }}>
-                  <div>
-                    <div style={{ fontSize: 52, lineHeight: 1 }} className="emoji-bounce">{moodData.emoji}</div>
-                    <div style={{
-                      color: "white", fontWeight: 600, fontSize: 18,
-                      textShadow: "0 1px 4px rgba(0,0,0,0.5)"
-                    }}>{moodData.moodLabel}</div>
-                  </div>
-                  <div className="glass" style={{
-                    padding: "6px 14px", borderRadius: 20,
-                    fontFamily: "'Sora', sans-serif", fontSize: 12, fontWeight: 500,
-                    color: "#7C3AED", background: "rgba(255,255,255,0.8)"
-                  }}>
-                    {moodData.intensity}/10 ⚡
-                  </div>
-                </div>
+              {phase === "edit" && photo && (
+                <motion.div key="edit" className="photo-layer" {...layer}>
+                  <StickerStage
+                    photo={photo}
+                    stickers={stickers}
+                    selectedId={selectedId}
+                    onSelect={setSelectedId}
+                    onChange={changeSticker}
+                    onRemove={removeSticker}
+                  />
+                </motion.div>
               )}
-
-              {/* Scan frame corners */}
-              {cameraOn && phase === "idle" && (
-                <>
-                  {[
-                    { top: 16, left: 16, borderTop: "2px solid rgba(139,92,246,0.5)", borderLeft: "2px solid rgba(139,92,246,0.5)" },
-                    { top: 16, right: 16, borderTop: "2px solid rgba(139,92,246,0.5)", borderRight: "2px solid rgba(139,92,246,0.5)" },
-                    { bottom: 16, left: 16, borderBottom: "2px solid rgba(139,92,246,0.5)", borderLeft: "2px solid rgba(139,92,246,0.5)" },
-                    { bottom: 16, right: 16, borderBottom: "2px solid rgba(139,92,246,0.5)", borderRight: "2px solid rgba(139,92,246,0.5)" },
-                  ].map((s, i) => (
-                    <div key={i} style={{ position: "absolute", width: 24, height: 24, ...s }} />
-                  ))}
-                </>
+            </AnimatePresence>
+            <AnimatePresence>
+              {flash > 0 && (
+                <motion.div
+                  key={`flash-${flash}`}
+                  className="flash"
+                  aria-hidden="true"
+                  initial={{ opacity: 0.95 }}
+                  animate={{ opacity: 0 }}
+                  transition={{ duration: 0.45, ease: ease.out }}
+                />
               )}
+            </AnimatePresence>
+          </div>
 
-              {/* Progress bar */}
-              {phase === "scanning" && (
-                <div style={{ position: "absolute", bottom: 0, left: 0, right: 0, height: 3, background: "rgba(255,255,255,0.2)" }}>
-                  <div className="progress-bar" style={{
-                    height: "100%", width: `${scanProgress}%`,
-                    background: "linear-gradient(90deg, #7C3AED, #6366F1)",
-                  }} />
-                </div>
-              )}
-            </div>
-
-            {/* Result / Info Panel */}
-            <div style={{ flex: "1 1 300px", maxWidth: 360, display: "flex", flexDirection: "column", gap: 16 }}>
-
-              {/* Controls */}
-              {cameraOn && phase === "idle" && (
-                <div className="glass fade-in" style={{ borderRadius: 24, padding: 28, textAlign: "center" }}>
-                  <div style={{ fontSize: 40, marginBottom: 12 }}>🎯</div>
-                  <h3 style={{ fontSize: 22, fontWeight: 400, marginBottom: 8, color: "#1a0533" }}>Ready to scan</h3>
-                  <p style={{ fontFamily: "'Sora', sans-serif", fontSize: 13, color: "#6B7280", marginBottom: 20 }}>
-                    Position your face in the frame and hit scan
-                  </p>
-                  <button className="btn-glass btn-primary" onClick={scanFace} style={{
-                    width: "100%", padding: "15px", borderRadius: 50, fontSize: 15, fontWeight: 500, border: "none"
-                  }}>
-                    ✦ Scan My Vibe
-                  </button>
-                </div>
-              )}
-
-              {phase === "scanning" && (
-                <div className="glass fade-in" style={{ borderRadius: 24, padding: 28, textAlign: "center" }}>
-                  <div style={{ fontSize: 48, marginBottom: 12, animation: "spin 2s linear infinite" }}>🔮</div>
-                  <style>{`@keyframes spin { from { transform: rotate(0deg); } to { transform: rotate(360deg); } }`}</style>
-                  <h3 style={{ fontSize: 20, fontWeight: 400, marginBottom: 6, color: "#1a0533" }}>Reading your soul...</h3>
-                  <p style={{ fontFamily: "'Sora', sans-serif", fontSize: 13, color: "#6B7280" }}>AI is analyzing your facial energy</p>
-                </div>
-              )}
-
-              {/* Mood Result Card */}
-              {(phase === "result" || phase === "sticker") && moodData && (
-                <div className="glass fade-in" style={{ borderRadius: 24, padding: 24 }}>
-                  <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 16 }}>
-                    <div style={{ fontSize: 40 }}>{moodData.emoji}</div>
-                    <div>
-                      <div style={{ fontSize: 20, fontWeight: 600, color: "#1a0533" }}>{moodData.moodLabel}</div>
-                      <div style={{
-                        fontFamily: "'Sora', sans-serif", fontSize: 11, fontWeight: 500,
-                        letterSpacing: 2, textTransform: "uppercase", color: "#7C3AED"
-                      }}>{moodData.mood}</div>
-                    </div>
-                  </div>
-                  <p style={{
-                    fontFamily: "'Sora', sans-serif", fontSize: 13, color: "#4B5563",
-                    lineHeight: 1.6, borderTop: "1px solid rgba(139,92,246,0.1)", paddingTop: 14, marginBottom: 14
-                  }}>
-                    {moodData.description}
-                  </p>
-                  {/* Intensity Bar */}
-                  <div style={{ fontFamily: "'Sora', sans-serif", fontSize: 11, color: "#9CA3AF", marginBottom: 6, fontWeight: 500, letterSpacing: 1 }}>
-                    INTENSITY LEVEL
-                  </div>
-                  <div style={{ background: "rgba(139,92,246,0.1)", borderRadius: 10, height: 6, overflow: "hidden" }}>
-                    <div style={{
-                      height: "100%", borderRadius: 10,
-                      width: `${moodData.intensity * 10}%`,
-                      background: "linear-gradient(90deg, #7C3AED, #C084FC)",
-                      transition: "width 1s ease"
-                    }} />
-                  </div>
-                </div>
-              )}
-
-              {/* Action buttons */}
-              {phase === "result" && moodData && (
-                <div className="fade-in" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-                  <button className="btn-glass btn-primary" onClick={generateSticker} style={{
-                    padding: "14px", borderRadius: 50, fontSize: 14, fontWeight: 500, border: "none"
-                  }}>
-                    ✦ Make My Meme Sticker
-                  </button>
-                  <button className="btn-glass" onClick={() => { setPhase("idle"); setCapturedImage(null); setMoodData(null); }} style={{
-                    padding: "12px", borderRadius: 50, fontSize: 13, color: "#6B7280"
-                  }}>
-                    ↩ Scan Again
-                  </button>
-                </div>
-              )}
-
-              {phase === "sticker" && (
-                <div className="fade-in" style={{ display: "flex", flexDirection: "column", gap: 10 }}>
-                  <button className="btn-glass btn-primary" onClick={downloadSticker} style={{
-                    padding: "14px", borderRadius: 50, fontSize: 14, fontWeight: 500, border: "none"
-                  }}>
-                    ⬇ Download Sticker
-                  </button>
-                  <button className="btn-glass" onClick={() => { setPhase("idle"); setCapturedImage(null); setMoodData(null); setStickerReady(false); setSelectedMeme(null); }} style={{
-                    padding: "12px", borderRadius: 50, fontSize: 13, color: "#6B7280"
-                  }}>
-                    ↩ Start Over
-                  </button>
-                </div>
-              )}
-
-              {cameraOn && (
-                <button className="btn-glass" onClick={stopCamera} style={{
-                  padding: "10px", borderRadius: 50, fontSize: 13, color: "#EF4444", marginTop: "auto"
-                }}>
-                  ✕ Turn Off Camera
+          <div className="controls">
+            {phase === "off" && (
+              <button type="button" className="btn btn-dark" onClick={startCamera}>
+                Turn on camera
+              </button>
+            )}
+            {phase === "live" && (
+              <motion.button type="button" className="btn btn-shutter" onClick={takePhoto} whileTap={{ scale: 0.94 }}>
+                <span className="shutter-dot" aria-hidden="true" /> Take photo
+              </motion.button>
+            )}
+            {(phase === "off" || phase === "live") && (
+              <>
+                <button type="button" className="btn btn-light" onClick={() => fileRef.current?.click()}>
+                  Upload a photo
                 </button>
-              )}
-            </div>
+                <input ref={fileRef} type="file" accept="image/*" className="visually-hidden" tabIndex={-1} onChange={uploadPhoto} />
+              </>
+            )}
+            {phase === "live" && (
+              <button type="button" className="btn btn-light" onClick={turnOff}>
+                Camera off
+              </button>
+            )}
+            {phase === "scanning" && <span className="hand scanning-note">reading your expression…</span>}
+            {phase === "failed" && (
+              <>
+                <button type="button" className="btn btn-dark" onClick={() => analyze(photo)}>
+                  Try again
+                </button>
+                <button type="button" className="btn btn-light" onClick={retake}>
+                  Use another photo
+                </button>
+              </>
+            )}
+            {edit && (
+              <>
+                <a className="btn btn-dark" href="#compare">
+                  See you vs meme
+                </a>
+                <button type="button" className="btn btn-light" onClick={retake}>
+                  Retake
+                </button>
+              </>
+            )}
           </div>
 
-          {/* Meme Selector */}
-          {(phase === "result" || phase === "sticker") && moodData && (
-            <div className="fade-in" style={{ marginTop: 28 }}>
-              <div className="glass" style={{ borderRadius: 28, padding: 28 }}>
-                <div style={{ display: "flex", alignItems: "center", gap: 12, marginBottom: 20 }}>
-                  <h3 style={{ fontSize: 22, fontWeight: 400, color: "#1a0533" }}>Choose Your Meme Vibe</h3>
-                  {selectedMeme && (
-                    <div className="glass-dark" style={{ padding: "4px 12px", borderRadius: 20, fontSize: 12, fontFamily: "'Sora', sans-serif", color: "#7C3AED", fontWeight: 500 }}>
-                      AI Pick: {moodData.recommendedMeme} ✦
-                    </div>
-                  )}
-                </div>
-                <div style={{ display: "grid", gridTemplateColumns: "repeat(auto-fill, minmax(95px, 1fr))", gap: 12 }}>
-                  {MEME_TEMPLATES.map((meme) => (
-                    <div
-                      key={meme.id}
-                      className={`meme-card glass ${selectedMeme?.id === meme.id ? "selected" : ""}`}
-                      onClick={() => setSelectedMeme(meme)}
-                      style={{
-                        borderRadius: 18, padding: 14, textAlign: "center",
-                        cursor: "pointer",
-                        borderColor: selectedMeme?.id === meme.id ? "rgba(139,92,246,0.4)" : "rgba(255,255,255,0.75)",
-                      }}
-                    >
-                      <div style={{
-                        fontSize: 28, marginBottom: 6,
-                        filter: selectedMeme?.id === meme.id ? "none" : "grayscale(20%)"
-                      }}>
-                        {meme.emoji}
-                      </div>
-                      <div style={{
-                        fontFamily: "'Sora', sans-serif", fontSize: 10, fontWeight: 600,
-                        letterSpacing: 0.5, color: selectedMeme?.id === meme.id ? "#7C3AED" : "#6B7280",
-                        lineHeight: 1.3
-                      }}>
-                        {meme.name}
-                      </div>
-                    </div>
-                  ))}
-                </div>
-                {moodData.memeReason && selectedMeme && (
-                  <div style={{
-                    marginTop: 16, padding: "12px 16px",
-                    background: "rgba(139,92,246,0.06)", borderRadius: 14,
-                    fontFamily: "'Sora', sans-serif", fontSize: 13, color: "#6B7280",
-                    display: "flex", alignItems: "center", gap: 10
-                  }}>
-                    <span style={{ fontSize: 18 }}>💬</span>
-                    <em>{moodData.memeReason}</em>
-                  </div>
-                )}
-              </div>
-            </div>
-          )}
+          <AnimatePresence>
+            {error && (
+              <motion.div key="error" className="message message-error" role="alert" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
+                <span>{error}</span>
+                <button type="button" className="link" onClick={() => setError(null)}>
+                  Dismiss
+                </button>
+              </motion.div>
+            )}
+            {notice && (
+              <motion.div key="notice" className="message" role="status" initial={{ opacity: 0 }} animate={{ opacity: 1 }} exit={{ opacity: 0 }}>
+                <span>{notice}</span>
+                <button type="button" className="link" onClick={() => setNotice(null)}>
+                  Dismiss
+                </button>
+              </motion.div>
+            )}
+          </AnimatePresence>
+        </motion.div>
 
-          {/* Sticker Preview */}
-          {phase === "sticker" && (
-            <div className="fade-in" style={{ marginTop: 24, display: "flex", justifyContent: "center" }}>
-              <div className="glass" style={{ borderRadius: 28, padding: 28, textAlign: "center", maxWidth: 480 }}>
-                <h3 style={{ fontSize: 22, fontWeight: 400, marginBottom: 20, color: "#1a0533" }}>Your Meme Sticker ✦</h3>
-                <canvas ref={stickerCanvasRef} style={{
-                  borderRadius: 20, maxWidth: "100%", display: "block", margin: "0 auto",
-                  boxShadow: "0 16px 60px rgba(139,92,246,0.25)",
-                }} />
+        <motion.div className="card card-mood" {...card(3)} aria-live="polite">
+          {edit ? (
+            <>
+              <span className="mood-emoji">{moodData.emoji}</span>
+              <h3>
+                <Words text={moodData.moodLabel} />
+              </h3>
+              <p>{moodData.description}</p>
+              <div className="meter" role="meter" aria-valuemin={1} aria-valuemax={10} aria-valuenow={moodData.intensity} aria-label="Mood intensity">
+                {Array.from({ length: 10 }, (_, i) => (
+                  <span key={i}>
+                    {i < moodData.intensity && (
+                      <motion.i initial={{ scaleY: 0 }} animate={{ scaleY: 1 }} transition={{ ...spring.pop, delay: 0.3 + i * 0.05 }} />
+                    )}
+                  </span>
+                ))}
               </div>
+              <p className="mood-meta">
+                Feeling {moodData.mood}, <CountUp to={moodData.intensity} /> out of 10
+              </p>
+            </>
+          ) : (
+            <>
+              <span className="mood-emoji mood-emoji-empty">?</span>
+              <h3>Your mood</h3>
+              <p>Shows up here after the photo.</p>
+            </>
+          )}
+        </motion.div>
+
+        <motion.a className="card card-orange" href={edit ? "#compare" : "#scan"} {...card(4)}>
+          <span className="card-tag">Top match</span>
+          <strong>{best ? best.name : "Which meme are you?"}</strong>
+          {best && <span className="card-pct">{Math.round(best.score * 100)}%</span>}
+          <span className="arrow-big" aria-hidden="true">
+            ↗
+          </span>
+        </motion.a>
+
+        <motion.div className="card card-badge" {...card(5)}>
+          <SpinBadge />
+        </motion.div>
+      </section>
+
+      <AnimatePresence>
+        {edit && (
+          <motion.div key="after" initial={{ opacity: 0, y: 30 }} animate={{ opacity: 1, y: 0 }} exit={{ opacity: 0 }} transition={{ ...spring.soft, delay: 0.2 }}>
+            <div id="compare">
+              <CompareSection moodData={moodData} photo={photo} onAdd={addSticker} onError={setError} />
             </div>
+            <div id="matches">
+              <MatchList moodData={moodData} onAdd={addSticker} />
+            </div>
+            <section className="band band-paper" id="stickers" aria-labelledby="stickers-title">
+              <h2 id="stickers-title" className="collage-title">
+                <span className="circled">
+                  Stickers
+                  <Doodle kind="circle" className="title-circle" />
+                </span>
+              </h2>
+              <p className="hand band-note">tap one and it lands on your photo up top</p>
+              <StickerTray moodData={moodData} onAdd={addSticker} />
+            </section>
+          </motion.div>
+        )}
+      </AnimatePresence>
+
+      <footer className="band band-blue save" id="save">
+        <div className="save-main">
+          <h2 className="collage-title">
+            Save it<span className="star">*</span>
+          </h2>
+          <p className="hand">your photo, your stickers, your meme</p>
+        </div>
+        <div className="save-actions">
+          <button type="button" className="btn btn-dark btn-big" onClick={download} disabled={!edit || saving}>
+            {saving ? "Saving…" : "Download picture"}
+          </button>
+          {shareable && edit && (
+            <button type="button" className="btn btn-light" onClick={share} disabled={saving}>
+              Share
+            </button>
+          )}
+          {edit && (
+            <button type="button" className="btn btn-light" onClick={retake}>
+              Take another
+            </button>
           )}
         </div>
-
-        {/* Hidden canvases */}
-        <canvas ref={canvasRef} style={{ display: "none" }} />
-
-        {/* Footer */}
-        <footer style={{
-          textAlign: "center", fontFamily: "'Sora', sans-serif",
-          fontSize: 12, color: "#9CA3AF", letterSpacing: 1
-        }}>
-          ✦ MOODSCAN · Powered by Claude Vision AI · All vibes analyzed locally ✦
-        </footer>
-      </div>
+        <p className="save-note">
+          {edit
+            ? "Saves a PNG of your photo with every sticker where you put it. The you vs meme picture downloads from that section."
+            : "Take or upload a photo first, then your picture downloads from here."}
+        </p>
+        <div className="foot-links">
+          <span>Your photo goes to Google Gemini for the mood reading. This site doesn't keep it.</span>
+          <span>Memes powered by GIPHY</span>
+        </div>
+      </footer>
     </div>
   );
 }
