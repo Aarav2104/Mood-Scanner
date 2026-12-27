@@ -17,7 +17,8 @@ import StickerStage from "./StickerStage";
 import StickerTray from "./StickerTray";
 import MemeMatch from "./MemeMatch";
 import Mascot from "./Mascot";
-import { captionSticker, emojiSticker, VIBE_CAPTIONS } from "./stickers";
+import MemeMarquee from "./MemeMarquee";
+import { captionSticker, emojiSticker, VIBE_CAPTIONS, LABEL_COLORS } from "./stickers";
 import { composeImage } from "./exportImage";
 
 const OUT_W = 1280;
@@ -34,6 +35,9 @@ const SLOTS = [
   { x: 0.5, y: 0.9 },
 ];
 const DEFAULT_WIDTH = { caption: 0.42, emoji: 0.17, giphy: 0.26 };
+
+// Two stickers stuck on the corners of the print before a photo is taken.
+const DECO = [captionSticker("No thoughts, head empty"), captionSticker("Main character", { style: "label", bg: LABEL_COLORS[1] })];
 
 let nextId = 1;
 const place = (sticker, slot, extra = {}) => ({
@@ -377,6 +381,8 @@ function MoodScannerApp() {
         </AnimatePresence>
       </motion.header>
 
+      <MemeMarquee />
+
       <main className="workspace">
         <section className="booth" aria-label="Photo" onPointerMove={tilt} onPointerLeave={untilt}>
           <motion.div
@@ -386,6 +392,21 @@ function MoodScannerApp() {
             animate={{ opacity: 1, y: 0, rotate: 0, scale: 1 }}
             transition={{ ...spring.soft, delay: 0.2 }}
           >
+            <AnimatePresence>
+              {(phase === "off" || phase === "live") &&
+                DECO.map((d, i) => (
+                  <motion.img
+                    key={d.label}
+                    src={d.src}
+                    alt=""
+                    className={`print-deco print-deco-${i + 1}`}
+                    initial={{ opacity: 0, scale: 0.3, rotate: i ? -30 : 30 }}
+                    animate={{ opacity: 1, scale: 1, rotate: i ? -8 : 9 }}
+                    exit={{ opacity: 0, scale: 0.4, transition: { duration: 0.2 } }}
+                    transition={{ ...spring.pop, delay: 0.9 + i * 0.15 }}
+                  />
+                ))}
+            </AnimatePresence>
             <motion.span
               key={`sheen-${phase === "edit" ? "edit" : "start"}`}
               className="sheen"
@@ -403,7 +424,7 @@ function MoodScannerApp() {
                       animate={{ opacity: 1, y: 0 }}
                       transition={{ ...spring.soft, delay: 0.45 }}
                     >
-                      Take a photo. Get your mood. Crown it with stickers.
+                      Snap a pic. Get your mood. Meme it.
                     </motion.h1>
                     <motion.p
                       initial={{ opacity: 0, y: 12 }}

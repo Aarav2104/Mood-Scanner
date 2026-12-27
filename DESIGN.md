@@ -8,67 +8,59 @@ components built only from those tokens. The tokens live in code in
 here and in those two files together; components never hard-code a colour or
 a duration.
 
-## Direction: "Royal darbar"
+## Direction: "Sticker book"
 
-A night court in emerald and gold. The ground is deep emerald with a faint
-jaali (lattice) pattern, the photo is an ivory print edged in gold leaf, and
-the fun comes from jewel accents and stickers that pop in with real physics.
-One thing is loud, the print. Everything else is quiet and precise.
+A white page you stick memes on. Thick black outlines, hard offset shadows
+like stickers lifted off the paper, bright flat colours, chunky type, and a
+strip of meme captions scrolling across the top. Soft colour blobs drift
+behind frosted white panels so the page never sits still. The photo print is
+the loudest thing; everything else is crisp and tidy.
 
 ## Colour
 
 | Token | Hex | Use |
 | --- | --- | --- |
-| `--night` | `#0C2420` | Page ground |
-| `--velvet` | `#12332D` | Raised surfaces: panel, tray, inputs |
-| `--jade` | `#1E4D43` | Hairlines, hover fills, inactive chips |
-| `--gold` | `#D9B45B` | Primary buttons, focus ring, selection, key lines |
-| `--gold-deep` | `#A8822F` | Pressed gold, gold leaf rules on ivory |
-| `--gold-light` | `#F1DC9C` | Sheen highlight, gold text on dark |
-| `--ivory` | `#F6F0E2` | Print paper, main text on dark |
-| `--mist` | `#A9BDB5` | Secondary text on dark |
-| `--ruby` | `#E2445C` | Fun accent: remove, the live dot, one highlight per screen |
-| `--sapphire` | `#4C7BE0` | Jewel label colour for stickers only |
-| `--ink` | `#0E1F1B` | Text on ivory and on gold |
+| `--paper` | `#FFFFFF` | Page ground, print, cards |
+| `--paper-2` | `#F4F6FF` | Empty photo area, quiet tiles |
+| `--ink` | `#000000` | Text, outlines, hard shadows |
+| `--ink-soft` | `#3D3D3D` | Secondary text |
+| `--tomato` | `#FF5A36` | Primary buttons, best-match ribbon, remove |
+| `--sun` | `#FFD23F` | Marker stripe under the mood, handles, shutter, chip highlight |
+| `--blue` | `#3A5BFF` | Focus ring, selection outline, tab underline, match bars |
+| `--pink` | `#FF8AD8` | Blob, errors, sticker label colour |
+| `--mint` | `#5EE6B0` | Blob, sticker label colour |
 
-Text contrast: ivory on night 14.3:1, mist on night 8.3:1, gold on night 8.2:1,
-ink on gold 8.6:1. Gold-deep on ivory is 3.1:1, so use it on the print only
-for large text and rules, never for small text.
+Text contrast: ink on paper 21:1, ink-soft on paper 10.9:1, ink on tomato
+6.8:1, ink on sun 14.5:1, white on blue 5.1:1.
 
 ## Type
 
-- Display: **Fraunces** (variable, `opsz` 9–144, `SOFT` 0–100). Headlines and
-  the mood written on the print. Soft axis at 50 keeps it friendly, not stiff.
-- Interface: **Plus Jakarta Sans** 400 / 600 / 700. Everything else.
+- Display: **Dela Gothic One**. Headlines, the mood on the print, tabs, card
+  titles, numbers.
+- Interface: **Figtree** 400 to 800. Everything else.
 - Scale (1.25, from 16px): 13, 15, 16, 20, 25, 31, 39, 49, 61.
-- Headline line-height 1.02, tracking −0.02em. Body line-height 1.55.
-- Sentence case everywhere. No all-caps labels.
+- Headline line-height 1.02. Body line-height 1.55. Sentence case.
 
-## Glass
+## Frost
 
-Panels float over the page as frosted glass: a see-through emerald fill, a
-20px blur, a faint gold edge and a thin white highlight along the top. Behind
-the glass, three soft lights (gold, ruby, sapphire) drift slowly, so the
-blur always has something moving under it.
+Panels (steps, mood reading, sticker tray) are frosted white: 72% white,
+16px blur, 3px black outline and a hard shadow. The yellow, pink and mint
+blobs drifting behind show through softly. Meme cards and the print are
+solid white so the memes read clearly.
 
-| Token | Value | Use |
-| --- | --- | --- |
-| `--glass-fill` | `rgba(18, 51, 45, .42)` | Tray, meme cards, bubble, ghost buttons |
-| `--glass-fill-strong` | `rgba(18, 51, 45, .62)` | Messages, where text must stay readable |
-| `--glass-edge` | `rgba(241, 220, 156, .22)` | 1px border |
-| `--glass-shine` | `rgba(255, 255, 255, .12)` | Inset top highlight |
-| `--glass-blur` | `blur(20px) saturate(150%)` | `backdrop-filter` |
-
-The print is never glass. It is the one solid object on the page.
+| Token | Value |
+| --- | --- |
+| `--frost` | `rgba(255, 255, 255, .72)` |
+| `--frost-blur` | `blur(16px) saturate(160%)` |
 
 ## Space, radius, elevation
 
 - Space (4pt grid): 4, 8, 12, 16, 24, 32, 48, 64, 96.
-- Radius: `--r-print` 3px (photo paper is nearly square-cornered),
-  `--r-sm` 10px (tray tiles, inputs), `--r-md` 18px (panel), `--r-pill` 999px
-  (buttons, chips).
-- Shadow: `--shadow-print` (three warm layers, the print sits on velvet),
-  `--shadow-lift` (a sticker being dragged), `--glow-gold` (focused or chosen).
+- Lines: `--line` 3px black, `--line-thin` 2px black.
+- Radius: `--r-print` 6px, `--r-sm` 12px, `--r-md` 22px, `--r-pill` 999px.
+- Shadow: `--pop-sm` 3px, `--pop` 5px, `--pop-lg` 9px, all solid black and
+  offset down-right. Buttons rise on hover (shadow grows) and press flat on
+  click (shadow shrinks).
 
 ## Motion
 
@@ -89,54 +81,60 @@ person did, except the one page-load sequence.
 
 Choreography:
 
-1. **Arrive.** The lattice fades in, the brand slides in, the print rises
-   with `spring.soft` and settles from a slight tilt, then one gold sheen
-   crosses it.
+1. **Arrive.** The dot grid fades in, the brand slides in, the print rises
+   with `spring.soft` and settles from a slight tilt, two corner stickers
+   slap onto it, then one sheen crosses it. The meme strip scrolls on a
+   38 second loop and pauses on hover.
 2. **Tilt.** Before a photo exists, the print follows the pointer by up to
    6 degrees, like a card held in the hand. It stops once you edit, so
    dragging stickers stays exact.
 3. **Shutter.** Taking a photo flashes the print white for 160ms and presses
    it to 98% scale, then the photo develops in from a soft blur.
-4. **Scan.** A gold beam sweeps the photo, corner brackets breathe and a dot
-   grid lights up in a wave while Gemini reads the face.
+4. **Scan.** A yellow beam sweeps the photo, corner brackets breathe and a
+   dot grid lights up in a wave while Gemini reads the face.
 5. **Reveal.** The mood is written on the print word by word, the intensity
    meter fills bar by bar and the number counts up.
 6. **Stickers.** New stickers pop in with `spring.pop` from a small, turned
    start. Picking one up lifts it (scale 1.06, `--shadow-lift`); letting go
    settles it.
-7. **Tray.** Chips and tabs share one sliding gold highlight (a shared
+7. **Tray.** Chips and tabs share one sliding highlight (a shared
    layout element), and tiles stagger in at 25ms each.
 8. **Memes.** Meme cards flip up into place one after another, the match
-   bars fill, and the best match gets a gold ribbon that pops on.
+   bars fill, and the best match gets a tomato ribbon that pops on.
 9. **Buddy.** The stick figure acts out each step: waves at the start,
    frames the shot while the camera is on, peers through a magnifier during
    the scan, then acts out the mood (jumps for happy, slumps for sad, stomps
    for angry, throws its arms up for surprised, shrugs for neutral, shivers
-   for fearful, leans away for disgusted). The aurora lights drift on a
+   for fearful, leans away for disgusted). The colour blobs drift on a
    22 to 28 second loop.
 
 Reduced motion: with the system setting on, transforms, the tilt, the sweep,
-the stagger, the buddy's loops and the drifting lights are off. Fades stay,
+the stagger, the buddy's loops, the meme strip and the drifting blobs are
+off. Fades stay,
 so changes are still visible.
 
 ## Components
 
-- **Button.** `primary` is gold with ink text and a sheen on hover; `ghost`
-  is a gold hairline on velvet. Height 48px, pill radius, 600 weight.
-- **Chip.** Pill, jade fill, ivory text. The chosen chip sits on the shared
-  gold highlight.
-- **Tabs.** Text tabs with a gold underline that slides between them.
-- **Print.** Ivory paper, `--r-print`, 18px margins, gold leaf hairline 8px
-  inside the edge, caption strip below the photo in Fraunces.
-- **Sticker.** Image on the photo, dashed gold outline when chosen, gold
-  handle at the lower right to resize and turn, ruby button at the upper left
-  to remove.
-- **Tray tile.** Velvet tile, 10px radius, lifts 2px on hover.
-- **Meter.** Ten gold bars on jade.
-- **Mood buddy.** A gold-line stick figure, 104 by 140, with a glass speech
-  bubble beside it. Original drawing; poses are listed under Motion.
-- **Meme card.** Glass card: the meme from GIPHY, its name, its caption, a
-  match bar with the percentage, "Put on photo" and "Add caption".
+- **Button.** `primary` is tomato with black text; `ghost` is white. Both
+  have a 3px black outline, pill radius, 800 weight and `--pop`.
+- **Chip.** White pill with a 2px outline. The chosen chip sits on the
+  shared yellow highlight.
+- **Tabs.** Display-type tabs with a thick blue underline that slides.
+- **Print.** White card, 3px outline, `--pop-lg`, the photo inside a 2px
+  outline, the mood below in Dela Gothic One on a yellow marker stripe.
+- **Meme strip.** A black band tilted 1.2 degrees, scrolling the app's own
+  caption and emoji stickers.
+- **Sticker.** Image on the photo, dashed blue outline when chosen, yellow
+  handle at the lower right to resize and turn, tomato button at the upper
+  left to remove.
+- **Tray tile.** White tile, 2px outline, `--pop-sm`.
+- **Meter.** Ten outlined cells that fill tomato.
+- **Mood buddy.** A black-line stick figure with a yellow head, 104 by 140,
+  with a white speech bubble. Original drawing; poses are listed under
+  Motion.
+- **Meme card.** White card with a pastel tint, the meme from GIPHY, its
+  name, its caption, a striped blue match bar with the percentage, "Put on
+  photo" and "Add caption".
 
 ## Stickers and meme matching
 

@@ -78,7 +78,7 @@ function MoodTab({ moodData, onAdd }) {
             id="caption-text"
             value={text}
             maxLength={32}
-            placeholder="Monday, but make it royal"
+            placeholder="Monday, but make it a meme"
             onChange={(e) => setText(e.target.value)}
           />
           <button type="submit" className="btn btn-ghost" disabled={!text.trim()}>
