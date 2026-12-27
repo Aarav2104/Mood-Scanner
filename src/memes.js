@@ -34,6 +34,12 @@ export const MEMES = [
   { id: "laughing-tom", name: "Laughing hard", caption: "I can't breathe", giphy: "laughing hard reaction", w: { laughing: 1, happy: 0.7 } },
   { id: "excited-kid", name: "Excited kid", caption: "Best day ever", giphy: "excited kid reaction", w: { excited: 1, happy: 0.8 } },
   { id: "disgusted", name: "Disgusted reaction", caption: "Ew, absolutely not", giphy: "disgusted face reaction", w: { disgusted: 1, unimpressed: 0.4 } },
+  { id: "flork-peace", name: "Flork peace sign", caption: "All good here", giphy: "flork peace", w: { happy: 0.7, smug: 0.4, ok_gesture: 0.5 } },
+  { id: "flork-shocked", name: "Flork shocked", caption: "I'm sorry, WHAT", giphy: "flork shocked", w: { shocked: 1, hand_over_mouth: 0.3 } },
+  { id: "flork-crying", name: "Flork crying", caption: "Emotionally not available", giphy: "flork crying", w: { crying: 1, sad: 0.7 } },
+  { id: "flork-laughing", name: "Flork laughing", caption: "Dead. Deceased.", giphy: "flork laughing", w: { laughing: 1, happy: 0.5 } },
+  { id: "flork-side-eye", name: "Flork side-eye", caption: "I saw that", giphy: "flork side eye", w: { side_eye: 1, unimpressed: 0.5 } },
+  { id: "flork-angry", name: "Flork angry", caption: "Choosing violence today", giphy: "flork angry", w: { angry: 1, unimpressed: 0.3 } },
   { id: "sad-pablo", name: "Sad Pablo waiting", caption: "Still waiting", giphy: "sad pablo escobar", w: { sad: 1, unimpressed: 0.4 } },
 ];
 

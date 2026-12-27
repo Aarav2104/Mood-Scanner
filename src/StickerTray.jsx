@@ -19,6 +19,7 @@ const QUICK_PICKS = [
   { id: "friends", label: "Friends", q: "friends tv show" },
   { id: "heroes", label: "Superheroes", q: "superhero" },
   { id: "faces", label: "Weird faces", q: "funny face" },
+  { id: "flork", label: "Flork", q: "flork" },
 ];
 
 const tile = {

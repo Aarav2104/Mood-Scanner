@@ -151,7 +151,7 @@ so changes are still visible.
   same in the download. No outside images.
 - **Reactions:** live from GIPHY's sticker API: trending, search, and quick
   picks (For your mood, Reactions, Bollywood, Friends, Superheroes, Weird
-  faces). GIPHY carries official uploads from studios and creators under its
+  faces, Flork). GIPHY carries official uploads from studios and creators under its
   own terms. Results show in GIPHY's order, load from GIPHY's own links, and
   the tray shows "Powered by GIPHY". Images of real people, TV shows or film
   characters are never copied into this repo.
